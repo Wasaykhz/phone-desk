@@ -33,7 +33,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{globalThis.fetch=originalFetch;sql.close();});
 const interaction=(name,options={})=>({type:2,id:String(seq++),application_id:env.APP_ID,member:{user:{id:env.OWNER_ID}},
-  guild_id:env.GUILD_ID,channel_id:env.CHANNEL_ID,token:'fake-interaction',
+  guild_id:env.GUILD_ID,channel_id:env.CHANNEL_ID,token:'mock-reply',
   data:{name,options:Object.entries(options).map(([name,value])=>({name,value}))}});
 async function dispatch(obj,{offset=0,alter=false}={}) {
   const ts=String(Math.floor(Date.now()/1000)+offset),body=JSON.stringify(obj);
@@ -557,7 +557,7 @@ test('health and uptime stay private, never echo reminder text and never call th
  await dispatch(interaction('remind',{minutes:10,text:'Secret meeting'}));
  for(const name of ['health','uptime']){
   const denied=await dispatch({...interaction(name),member:null});assert.equal(denied.initial.data.content,'Unavailable here.');
-  const r=await dispatch(interaction(name));assert.equal(r.initial.data.flags,64);assert.doesNotMatch(r.text,/Secret meeting|fake-token|fake-interaction|could not confirm/i);
+  const r=await dispatch(interaction(name));assert.equal(r.initial.data.flags,64);assert.doesNotMatch(r.text,/Secret meeting|fake-token|mock-reply|could not confirm/i);
   assert.match(r.text,name==='health'?/Core checks OK/:/Seven-day log/);
  }
  assert.equal(aiCalls,0);assert.equal(notices().length,0);assert.equal(counter('feed'),1);
@@ -622,7 +622,7 @@ test('AI outage is counted without storing the prompt or blocking subsequent rec
  await dispatch(interaction('ask',{question:'Try again'}));assert.equal(counter('ai'),2);assert.equal(counter('ai_error'),1);
  assert.doesNotMatch((await dispatch(interaction('health'))).text,/last attempt failed/);
  for(const t of ['desk_counts','desk_ticks','desk_outbox','health'])
-  assert.doesNotMatch(JSON.stringify(sql.prepare('SELECT * FROM '+t).all()),/Private prompt|sensitive provider|fake-token|fake-interaction/);
+  assert.doesNotMatch(JSON.stringify(sql.prepare('SELECT * FROM '+t).all()),/Private prompt|sensitive provider|fake-token|mock-reply/);
 }));
 test('history rolls over at Pakistan midnight and distinguishes incomplete jobs from missed posts',()=>clock(async advance=>{
  const {run,raw}=liveLook();await google(raw);await run();
@@ -1224,4 +1224,15 @@ test('six encrypted exchanges use a bounded history, retaining recent replies an
  assert.equal(history.at(-2).content.length,500)
  assert.match(seen.at(-1)[0].content,/Roman Urdu/)
  assert.doesNotMatch(row7().payload,/Topic/)
+})
+
+test('Phase 10 · low local allowance routes straight to the smaller model with no external fallback',async()=>{
+ const routes=[]
+ env.AI.run=async m=>{routes.push(m);throw Error('offline')}
+ env.GROQ_API_KEY='fake';env.GEMINI_API_KEY='fake'
+ for(let i=0;i<79;i++)sql.prepare('INSERT INTO asks VALUES (?,?)').run('sample'+i,Date.now())
+ assert.match((await ask6('ask','Explain how a compiler works')).text,/No paid fallback/)
+ assert.deepEqual(routes,['@cf/openai/gpt-oss-20b'])
+ assert.equal(sql.prepare('SELECT count(*) n FROM asks').get().n,80)
+ assert.equal(sql.prepare('SELECT count(*) n FROM ai_external').get().n,0)
 })

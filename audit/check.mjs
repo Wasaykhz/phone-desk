@@ -39,3 +39,6 @@ for(const t of ['opportunities','desk_brief']){
 }
 db.close()
 print('Static schema loads twice in memory. Worker separately creates opportunities and desk_brief')
+
+import {checkPublic} from './public.mjs'
+checkPublic()

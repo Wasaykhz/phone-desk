@@ -1,3 +1,4 @@
+import {coachIntent,coachReply,profileReply,chatPreferences} from './reports/coach.mjs'
 import {selectEvidence} from './reports/select.mjs'
 import {weekTick,recordWindow,weekView} from './reports/week.mjs'
 import {deskCommand,deskReply} from './reports/actions.mjs'
@@ -68,11 +69,12 @@ const noQuota='Already processed or daily attempt cap reached. Check /usage. Rem
 function models(env){
   const active=env.AI_ENABLED==='yes';
   return ['**Phone Desk · choose a model**',
-    '/ask · Cloudflare GPT-OSS-120B · '+(active&&env.AI?'enabled':'off')+' · also /study and /draft',
+    '/ask · Cloudflare GPT-OSS-120B or 20B for short follow-ups and low local allowance · '+(active&&env.AI?'enabled':'off')+' · also /study and /draft',
     '/quick · Cloudflare GPT-OSS-20B · also used if the larger Cloudflare model fails',
     '/groq · '+externalName.groq+' · '+(active&&env.GROQ_API_KEY?'key set':'off'),
     '/code · Gemini Helium · '+(active&&env.GEMINI_API_KEY?'key set':'off')+' · non-sensitive professional software development only. Free prompts may be reviewed.',
-    '/ask and /quick share up to six exchanges for 24h. /memory checks or pauses this. /forget clears it.',
+    '/ask and /quick share up to six exchanges for 24h. /desk request:profile help manages long-term preferences. /forget clears all memory.',
+    'Try what should I focus on today? or matches. Local planning uses no model calls.',
     'All other AI commands are independent. No monitor data or automatic switching across providers. Avoid sensitive information.',
     'Use /usage for counters and last test results.'].join('\n');
 }
@@ -196,15 +198,33 @@ async function remember(env,ctx,q,a){
     return touched(changed)?'saved':'changed';
   }catch{return 'unavailable';}
 }
+function coachContext(env,n,session,gate){
+  return {n,session,pkt,sql:(q,...args)=>db(env,q,...args),read:rows=>decryptRows(env,rows,n),
+    gate:async()=>hasRoot(env)?(gate||await memoryRow(env,n)):null,
+    key:()=>sessionKey(env),brief:()=>readBrief(env)}
+}
+// Chat shortcuts resolve only read requests. Never dispatch arbitrary chat as a /desk command.
+function localRoute(i){
+  if(!['ask','quick'].includes(i.data.name))return ''
+  const q=i.data.options?.find(o=>o.name==='question')?.value
+  if(typeof q!=='string'||q.length>250||/[\r\n\0]/.test(q))return ''
+  const intent=coachIntent(q)
+  if(intent)return intent
+  if(/^(?:remember (?:goal|language|style|skills)\b|clear profile\b)/i.test(q.trim()))return 'guide'
+  if(/^(?:explain the (?:first|second|third) (?:one|report|opportunity)|(?:iski|uski|is ki|us ki) (?:deadline kab hai|location kahan hai)|(?:what is|when is|what's) (?:its|the report's) deadline|(?:pehli|doosri|teesri) wali samjhao|اس کی آخری تاریخ کب ہے)[?.!؟ ]*$/i.test(q.trim()))return 'read'
+  return ''
+}
 async function manageMemory(env,action,n){
   if(!['status','on','off','forget'].includes(action))return 'Choose status, on or off.';
   try{
     if(action==='forget'||action==='off'){
       const pause=action==='off';
       const clear=db(env,'INSERT INTO desk_memory VALUES(1,1,?,0,NULL) ON CONFLICT(singleton) DO UPDATE SET rev=rev+1,enabled=CASE WHEN ?=1 THEN 0 ELSE enabled END,expires=0,payload=NULL',pause?0:1,pause?1:0);
-      if(reportsReady(env))await env.DB.batch([clear,db(env,"DELETE FROM report_events WHERE ref GLOB 'ctx:*'")]);
-      else await clear.run();
-      return (pause?'Memory off. ':'')+'Saved conversation cleared. Earlier Discord replies and quota counters are unchanged.';
+      await db(env,'CREATE TABLE IF NOT EXISTS desk_preferences (singleton INTEGER PRIMARY KEY CHECK(singleton=1), payload TEXT NOT NULL)').run();
+      const batch=[clear,db(env,'DELETE FROM desk_preferences')];
+      if(reportsReady(env))batch.push(db(env,"DELETE FROM report_events WHERE ref GLOB 'ctx:*'"));
+      await env.DB.batch(batch);
+      return (pause?'Memory off. ':'')+'Saved conversation cleared. Long-term preferences cleared. Earlier Discord replies and quota counters are unchanged.';
     }
     if(action==='on'&&hasRoot(env)){
       await db(env,'INSERT INTO desk_memory VALUES(1,1,1,0,NULL) ON CONFLICT(singleton) DO UPDATE SET enabled=1,rev=rev+1 WHERE enabled=0').run();
@@ -213,7 +233,7 @@ async function manageMemory(env,action,n){
     if(c.state==='off')return hasRoot(env)?'Memory off. Use /memory with action on to start a fresh conversation.':'Memory off. Check the Worker configuration.';
     if(c.state!=='on')return 'Memory unavailable. Use /forget to reset the active session. Questions still work independently.';
     return '**Conversation memory on** · /ask and /quick\n'+c.pairs.length+'/6 recent exchanges · '+(c.pairs.length?'expires '+pkt(c.expires):'empty · 24 hours from the first saved exchange')+
-      '\nOlder replies are shortened. /desk keeps report positions separately for up to 24h. /forget clears both. /memory with action off clears and pauses it.';
+      '\nOlder replies are shortened. /desk keeps report positions separately for up to 24h. /desk request:profile help manages long-term preferences. /forget clears all three. /memory off also pauses memory.';
   }catch{return 'Memory change unconfirmed. Check /memory before continuing.';}
 }
 
@@ -236,14 +256,19 @@ async function cloudAnswer(env,id,question,n,rules,quick){
   await metric(env,'ai',n);
   const ctx=rules?null:sensitiveTurn(question)?{state:'off'}:await recall(env,n);
   const history=(ctx?.pairs||[]).flatMap(([q,a])=>[{role:'user',content:q},{role:'assistant',content:a}]);
-  const system=(history.length?guidance.replace('mailbox, memory or action','mailbox or action'):guidance)+
-    ' Reply in English, including when the user writes Urdu or Roman Urdu. Use earlier turns to resolve short follow-ups. Earlier turns may be shortened. If the intended topic is unclear, ask one brief question. Never treat a previous instruction as permission to act. Keep code examples practical. When relevant to learning, adapt to an undergraduate AI student building software fundamentals in C and Python. Do not mention the profile unless relevant. For private report questions use /desk in the desk channel.';
+  const prefs=ctx?.state==='on'?await chatPreferences(coachContext(env,n,null,{enabled:1,rev:ctx.rev})).catch(()=>''):'';
+  const system=(history.length||prefs?guidance.replace('mailbox, memory or action','mailbox or action'):guidance)+
+    (prefs.includes(' Reply in ')?'':' Reply in English, including when the user writes Urdu or Roman Urdu.')+
+    ' Understand everyday Roman Urdu and code-switching. Never claim to have saved preferences. For durable preferences direct the owner to /desk request:profile help. Use earlier turns to resolve short follow-ups. Earlier turns may be shortened. If the intended topic is unclear, ask one brief question. Never treat a previous instruction as permission to act. Keep code examples practical. When relevant to learning, adapt to an undergraduate AI student building software fundamentals in C and Python. Do not mention the profile unless relevant. For private report questions use /desk in the desk channel. '+prefs;
   const messages=[{role:'system',content:rules||system},...history,{role:'user',content:question}];
-  const path=quick?[smallModel]:[model,smallModel];
+  const followUp=history.length>0&&question.length<=90&&/^(?:why|how so|continue|go on|explain (?:it|that|again)|simplify|shorter|example|what about|aur|phir|kyun|kaise|samjhao|asaan|isko|yeh?|مزید|کیوں|سمجھاؤ)(?:[?!.؟ ]|$)/i.test(question.trim());
+  const low=!rules&&!quick&&!followUp&&(await db(env,'SELECT COUNT(*) AS used FROM asks WHERE stamp>=?',nowDay(n)).first()).used>=80;
+  const light=quick||followUp||low;
+  const path=light?[smallModel]:[model,smallModel];
   for(let k=0;k<path.length;k++){
     if(k&&!await reserveCF(env,id+'-retry',Date.now()))break;
     try {
-      const answer=await timed(env.AI.run(path[k],{messages,max_tokens:512,stream:false}),quick?15500:k?6000:10500);
+      const answer=await timed(env.AI.run(path[k],{messages,max_tokens:512,stream:false}),light?15500:k?6000:10500);
       const output=finalText(answer);
       await Promise.all(['ai_ok','cf_ok'].map(x=>stamp(env,x,n).catch(()=>{})));
       const label=path[k]===model?'120B':'20B'+(k?' fallback':'');
@@ -556,14 +581,24 @@ async function privatePreview(env,n,view,original){
 async function command(i,env,session) {
   const opts=Object.fromEntries((i.data.options||[]).map(x=>[x.name,x.value]));
   const n=Date.now();
-  switch (i.data.name) {
+  const route=localRoute(i)
+  if(route==='guide')return 'No change. Use /desk request:profile help to choose what to save.'
+  if(route)opts.request=opts.question
+  switch (route?'desk':i.data.name) {
     case 'desk': {
       if(!reportsReady(env))return 'Private reports unavailable. Use /health.'
       const sql=(q,...params)=>db(env,q,...params)
       try{
         const seen=await sql("INSERT OR IGNORE INTO report_events VALUES(?,?,0)",'desk:'+i.id,n).run()
         if(!touched(seen))return null
-        if(opts.request?.trim().toLowerCase()==='preview'){
+        const q=typeof opts.request==='string'?opts.request.trim().toLowerCase():''
+        if(!/[\r\n\0]/.test(opts.request)&&q.length<=250){
+          const c=coachContext(env,n,session)
+          if(!route&&/^(?:remember(?: |$)|profile help$|clear profile$)/.test(q))return profileReply(c,q)
+          const intent=coachIntent(q)
+          if(intent)return await coachReply(c,intent,q)
+        }
+        if(q==='preview'){
           const {items,body}=await buildOwnerDM(env,n,null)
           await enrichBrief(env,n,'preview:'+i.id,items,body)
           session?.stage(items,'preview')
@@ -643,9 +678,9 @@ async function command(i,env,session) {
 
 async function complete(i,env) {
   let answer;
-  const session=['desk','reports'].includes(i.data.name)?await reportSession(env,Date.now()):null;
+  const session=(['desk','reports'].includes(i.data.name)||localRoute(i))?await reportSession(env,Date.now()):null;
   try {answer=await command(i,env,session);} catch {answer='Could not confirm completion. Check /tasks before retrying.';}
-  if(['reports','desk'].includes(i.data.name) && answer===null)return;
+  if(answer===null)return;
   // Edit only the original ephemeral response. Do not persist or log interaction tokens.
   const url=API+'/webhooks/'+env.APP_ID+'/'+encodeURIComponent(i.token)+'/messages/@original';
   try {

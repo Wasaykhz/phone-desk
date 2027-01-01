@@ -8,6 +8,14 @@
 
 [Try the demo](#try-the-demo) · [Architecture](#architecture) · [Deployment guide](docs/setup.md) · [Privacy and limitations](docs/privacy.md) · [Portfolio](https://wasaykhz.vercel.app/)
 
+[Command guide](docs/commands.md) · [Release history](CHANGELOG.md) · [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Security](SECURITY.md)
+
+## Plan a day from a single question
+
+Ask **“Aaj kya karun?”** to review deadlines, pending reminders and current Google Tasks counts. Use **matches** for an opportunity shortlist, then **why the second one** to see the keywords behind a recommendation and open the original email. These requests run inside the Worker without a model call.
+
+Use `/desk request:profile help` to opt into an encrypted goal, selected skills, reply language and style. The [planner](reports/coach.mjs) uses a fixed vocabulary. Mail and conversations cannot silently add long-term facts.
+
 ## Why I built it
 
 I wanted one place to catch internship openings, course deadlines and messages that need a reply. An early version showed zero highlights even when messages were unread. The interface made two different counts look interchangeable. The current briefing separates inbox activity from the smaller set of messages it can safely summarize.
@@ -52,7 +60,7 @@ flowchart TD
 | Make summaries traceable | [Evidence selection](reports/select.mjs) checks line references and summary wording. Filtered excerpts provide a fallback. |
 | Keep actions under user control | [Report commands](reports/actions.mjs) require explicit IDs for saving, ignoring and setting reminders. A draft stays in Discord. |
 | Handle delivery failures | The [Worker](worker.mjs) reserves a delivery window before sending. [Seven-day counters](reports/week.mjs) track accepted sends, uncertain outcomes and stale scans. |
-| Separate memory from mail | General chat shares up to six exchanges for 24 hours across `/ask` and `/quick`. Report context holds references. Use `/forget` to clear both. |
+| Separate memory from mail | General chat shares up to six exchanges for 24 hours across `/ask` and `/quick`. Report context holds references. Use `/forget` to clear both and erase saved preferences. |
 
 ## Verification
 
@@ -64,11 +72,21 @@ npm run check
 npm run build
 ```
 
-The published snapshot passed **202 offline tests** and **four audit checks** with Node.js 24. The build also requires Python 3 available as `python3`. It produces a single Worker module in `dist/`.
+The [Actions logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) record test totals for each revision. The checks include a public-source scan and simulated deployments. The build also requires Python 3 available as `python3`. It produces a single Worker module in `dist/`.
 
 - [Worker tests](test/worker.test.mjs) cover Discord signatures, owner restrictions, model limits and memory.
 - [Report tests](test/reports.test.mjs) exercise filtering, card selection, delivery retries and follow-ups in English, Urdu and Roman Urdu.
 - [Channel tests](test/channel.test.mjs) and [protocol simulations](test/Phone-Desk-WhatsApp.test.mjs) include experimental WhatsApp work. The deployed Worker has no WhatsApp endpoint.
+
+## Repository layout
+
+| Area | Files |
+| --- | --- |
+| Discord and scheduling | [Worker](worker.mjs), [report handlers](reports/), [schema](schema.sql) |
+| Read-only Google collectors | [Metadata](Code.gs), [inbox](Inbox/), [manifest](appsscript.json) |
+| Verification | [Tests](test/), [audits](audit/), [demo](demo.mjs) |
+| Release engineering | [Bundler](bundle.py), [deployment scripts](scripts/), [workflow](.github/workflows/ci.yml) |
+| Historical work | [Initial bootstrap](archive/bootstrap/), [offline channel experiments](channels/) |
 
 ## Running your own instance
 

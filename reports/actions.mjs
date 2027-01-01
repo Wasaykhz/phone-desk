@@ -7,6 +7,8 @@ const help=[
  '**Phone Desk · private report commands**',
  'In #desk choose /desk. Try jobs, then “explain the second one” and “what skills does it need?”',
  'For a scheduled DM try “second item in the briefing”. Use context to see the current list. Write actions always require an exact report number.',
+ '**Plan** · plan, matches, why the first one, my reminders. Try “aaj kya karun?”',
+ '**Preferences** · profile, profile help, remember goal ai engineering, remember skills python, sql, clear profile.',
  '**Browse**  ·  today, jobs, pending, saved. Add a page number, e.g. jobs 2.',
  '**Read**  ·  details 15, summary 15, draft 15, deadline 15, who sent #15?, what does #15 require?',
  '**Track**  ·  save 15, applied 15, ignore 15, restore 15. Applied only records your status.',
@@ -156,7 +158,7 @@ export async function deskReply(ctx,request){
    const view=session.state
    return ['**Report context · up to 24 hours**',view.ids.length?'List · '+view.source+' · '+view.ids.map((id,i)=>(i+1)+' → #'+id).join(' · '):'No recent list. Try jobs, today or preview.',
      view.focus?'Selected · #'+view.focus:'No single report selected.',
-     'Use an exact number for changes. /forget clears both conversations.'].join('\n')
+     'Use an exact number for changes. /forget clears conversations and preferences.'].join('\n')
  }
  if(['why','status','fixed'].includes(q)){
    const state=await diagnostics()

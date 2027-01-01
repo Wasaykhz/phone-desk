@@ -1,0 +1,40 @@
+# Phone Desk release history
+
+[Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
+
+## Phase 10 · Personal planning and preferences
+
+- Added encrypted, opt-in goals, skills, language and response style. Explicit settings survive a chat reset at 24 hours. The owner can inspect or remove them.
+- Combined active email reports, Google Tasks counts and pending reminders into a private daily plan. Added explanations for opportunity rankings and follow-ups in English and Roman Urdu.
+- Added local routing for supported planning requests and shorter Workers AI routes for follow-ups. No new external service, OAuth permission, scheduled job or billing dependency.
+- Added a publication check, a local commit hook and public release receipts. The [production workflow](.github/workflows/ci.yml) records the commit and result. A successful upload also produces a summary with a UTC timestamp and source link.
+- The existing Worker creates one preferences table on first use. Its other databases, inbox collectors, delivery windows and seven-day counters remain in place.
+
+## Previous releases
+
+| Milestone | Functionality |
+| --- | --- |
+| Phases 1–2 | Private Discord commands, reminder scheduling, Gmail metadata and Google Tasks counts |
+| Phases 3–4 | Networking signals from notification emails, opportunity tracker, study support and daily overview |
+| Phases 5–6 | Health checks, retries, model selection and provider attempt limits |
+| Phases 7–8 | Short-lived encrypted chat, read-only inbox analysis and optional Android notifications |
+| Private reporting | Filtered reports, encrypted storage, scheduled Discord DMs, evidence selection and delivery monitoring |
+| Conversation update | Contextual follow-ups using the displayed order, six recent chat exchanges and a fictional demo |
+| [Public source](https://github.com/Wasaykhz/phone-desk/commit/8ba82a7) | Example configuration, sanitized collectors, Worker, SQL, tests and guides |
+| [Verification](https://github.com/Wasaykhz/phone-desk/commit/308dfef) and [release gates](https://github.com/Wasaykhz/phone-desk/commit/2825096) | Source and bundle checks, restricted production job and private build customization |
+| [First automatic upload](https://github.com/Wasaykhz/phone-desk/actions/runs/53181900880) | Verified [source revision](https://github.com/Wasaykhz/phone-desk/commit/175b71c) and Cloudflare acceptance |
+
+The experimental WhatsApp handler is offline. It has no route in the deployed Worker.
+
+## Historical Worker versions
+
+Cloudflare’s deployment activity listed these versions before Phase 10. Times are UTC. Each entry records a version creation. An upload alone does not establish how long a version served traffic. Earlier dashboard changes have no verified one-to-one mapping to public commits. The log omits private identifiers, configuration values and operator details.
+
+| Date | Module uploads | Configuration or binding changes |
+| --- | --- | --- |
+| 2026-12-29 | 12:55:48, 12:58:55, 16:15:08, 20:10:10, 20:37:08, 20:40:36, 20:44:00 | 14:56:51, 14:57:29, 15:11:13, 15:23:40, 16:23:09, 20:05:13 |
+| 2026-12-30 | 08:54:23, 09:00:01, 09:13:19, 14:21:30, 14:37:37, 19:39:59 | 14:27:05, 14:31:43, 19:41:31, 19:44:15 |
+| 2026-12-31 | 18:06:17, 18:31:55 | 18:01:22 |
+| 2027-01-01 | 06:34:55, 07:03:59, 07:14:09, 11:31:30, 11:35:45, 11:46:29, 12:02:28, 18:39:07 | — |
+
+The history covers 23 module uploads and 11 configuration changes. For subsequent releases use the production deployment records above. Dashboard-only changes and Google Apps Script updates need a separate, sanitized entry when made.

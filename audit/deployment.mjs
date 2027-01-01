@@ -21,6 +21,8 @@ const scope = {
   CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_API_TOKEN: 'fictional',
   DESK_PROFILE: JSON.stringify(demo), GH_TOKEN: 'fictional'
 }
+// Do not write a simulated release receipt into a real CI run.
+delete process.env.GITHUB_STEP_SUMMARY
 const cases = [
   { change: { GITHUB_EVENT_NAME: 'pull_request' }, calls: 0 },
   { change: { GITHUB_REF: 'refs/heads/example' }, calls: 0 },

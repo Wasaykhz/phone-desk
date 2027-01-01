@@ -1,6 +1,6 @@
 // Only replace the module of an existing Worker. Its bindings, runtime variables,
 // secrets, cron schedule and compatibility settings stay managed in Cloudflare.
-import { readFileSync } from 'node:fs'
+import { readFileSync, appendFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { applyProfile } from './profile.mjs'
 
@@ -49,6 +49,21 @@ async function publish() {
     throw Error('Cloudflare did not confirm upload. HTTP ' + response.status + ', code ' + code)
   }
   console.log('Cloudflare accepted phone-desk at ' + sha)
+  // Only public release metadata belongs in the workflow summary.
+  if (env.GITHUB_STEP_SUMMARY && /^\d+$/.test(env.GITHUB_RUN_ID || '')) {
+    const summary = [
+      '## Phone Desk production release',
+      'Cloudflare accepted the Worker module at ' + new Date().toISOString() + '.',
+      '',
+      '[Verified source](https://github.com/' + repo + '/tree/' + sha + ') · ' +
+      '[Run](https://github.com/' + repo + '/actions/runs/' + env.GITHUB_RUN_ID + ')',
+      '',
+      'This receipt confirms the upload. Scheduled checks and Discord delivery are monitored separately.',
+      ''
+    ].join('\n')
+    try { appendFileSync(env.GITHUB_STEP_SUMMARY, summary) }
+    catch { console.warn('Receipt unavailable. See the production deployment record.') }
+  }
 }
 
 // Do not print request data, source, environment values or provider error bodies.

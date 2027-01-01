@@ -16,3 +16,22 @@ node_modules/
 dist/
 .DS_Store
 private/
+# Private runtime configuration and recovery material
+wrangler*.json*
+wrangler*.toml
+*.bundle
+*.sqlite3*
+*.bak
+*.dump
+*.csv
+*.eml
+*.mbox
+*.p12
+*.har
+*profile.local*
+live-profile*
+backup/
+backups/
+rollback/
+coverage/
+node_modules/
