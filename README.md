@@ -56,7 +56,7 @@ flowchart TD
 
 ## Verification
 
-[Worker CI](.github/workflows/ci.yml) runs on pushes, pull requests targeting main and manual dispatch. It checks the demo and audits, then runs the same suite against the source and a freshly built Worker in a temporary directory. The workflow uses read-only repository access, has no production credentials and performs no deployment.
+[Worker CI/CD](.github/workflows/ci.yml) runs on pushes, pull requests targeting main and manual dispatch. It checks the demo and audits, then runs the same suite against the source and a freshly built Worker in a temporary directory. Verification uses read-only repository access without production credentials. A separate [optional deployment job](docs/setup.md#optional-github-deployment) is restricted to verified pushes to main.
 
 ```sh
 npm test

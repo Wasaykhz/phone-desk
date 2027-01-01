@@ -1,4 +1,4 @@
-name: Worker CI
+name: Worker CI/CD
 
 on:
   push:
@@ -11,13 +11,15 @@ permissions:
 
 concurrency:
   group: worker-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
     name: Verify Cloudflare Worker
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.module.outputs.digest }}
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -36,6 +38,9 @@ jobs:
         run: npm test
       - name: Build and syntax-check the Cloudflare Worker
         run: npm run build
+      - name: Record module digest
+        id: module
+        run: echo "digest=$(sha256sum dist/worker.mjs | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Test the deployable bundle in isolation
         run: |
           target="$(mktemp -d)"
@@ -45,3 +50,39 @@ jobs:
           cd "$target"
           npm run check
           npm test
+      - name: Validate deployment profile handling
+        run: node audit/deployment.mjs
+
+  deploy:
+    name: Deploy phone-desk
+    needs: verify
+    if: vars.DEPLOY_PHONE_DESK == 'enabled' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Wasaykhz/phone-desk'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: phone-desk-production
+      cancel-in-progress: false
+    steps:
+      - name: Check out verified revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Rebuild and match the tested module
+        env:
+          EXPECTED_DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          npm run build
+          test "$(sha256sum dist/worker.mjs | cut -d' ' -f1)" = "$EXPECTED_DIGEST"
+      - name: Publish module only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DESK_PROFILE: ${{ secrets.DESK_PROFILE }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/deploy.mjs

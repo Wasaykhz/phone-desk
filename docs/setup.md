@@ -72,3 +72,21 @@ Use `/desk request:pause` or `/desk request:resume` for daily DMs. Priority aler
 - **Unread count exceeds highlights** — The rolling totals include messages that cannot be summarized. Review the breakdown and use `/reports view:all` for retained items.
 - **Follow-up has no context** — Check `/memory`, open a list or preview, then ask again. The briefing list needs a successful DM while memory is enabled.
 - **Stop collection** — Remove the three time triggers in Apps Script and disable report mode on the Worker. Review stored data before deleting keys or databases.
+
+## Optional GitHub deployment
+
+The [workflow](../.github/workflows/ci.yml) runs verification on every push, pull requests to main and manual checks. The production job requires a successful verification, the original repository, a push to main and the repository variable `DEPLOY_PHONE_DESK` set to `enabled`. Manual dispatch is verification only. Forks must configure their own target and change the repository guards in both the workflow and [deploy script](../scripts/deploy.mjs).
+
+For an existing Worker, create a GitHub environment called `production` limited to the main branch. Store the following **environment secrets** before enabling the repository variable.
+
+| Name | Purpose |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Account containing the existing Worker |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare external CI token restricted to this Worker |
+| `DESK_PROFILE` | Private JSON matching [the fictional example](../scripts/profile.example.json). Use the same campus domain and notice labels as the private Google collector. |
+
+The deploy job rebuilds the verified revision, compares its SHA-256 digest, applies the private profile and checks JavaScript syntax. A final check against the main branch head rejects stale runs. The module upload uses Cloudflare's [content-only endpoint](https://developers.cloudflare.com/api/workers/legacy/scripts/content/methods/update/). Cloudflare labels this endpoint deprecated. If it stops accepting uploads, review a replacement that preserves all bindings before resuming releases.
+
+Cloudflare continues to manage the Worker secrets, bindings and schedule. The workflow does not run SQL migrations or publish Google Apps Script changes. Review all changes to main carefully, especially workflow and deployment code. Anyone able to modify a production workflow can potentially use its credentials.
+
+To pause new automatic releases, remove the repository variable and check for in-flight jobs. To recover, roll back in Cloudflare, then revert the offending change on main before re-enabling releases.
