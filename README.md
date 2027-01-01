@@ -1,5 +1,7 @@
 # Phone Desk
 
+[![Worker CI](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml)
+
 ![Phone Desk demo showing a follow-up in Roman Urdu about the second item in a Discord briefing](docs/phone-desk.svg)
 
 **Phone Desk is a personal Discord assistant that turns Gmail and LinkedIn notification emails into two daily briefings.** Ask about a particular item, check the original message, and set a reminder from your phone. The scheduled service runs on Cloudflare and Google Apps Script, independently of a laptop or ChatGPT subscription.
@@ -53,6 +55,8 @@ flowchart TD
 | Separate memory from mail | General chat shares up to six exchanges for 24 hours across `/ask` and `/quick`. Report context holds references. Use `/forget` to clear both. |
 
 ## Verification
+
+[Worker CI](.github/workflows/ci.yml) runs on pushes, pull requests targeting main and manual dispatch. It checks the demo and audits, then runs the same suite against the source and a freshly built Worker in a temporary directory. The workflow uses read-only repository access, has no production credentials and performs no deployment.
 
 ```sh
 npm test

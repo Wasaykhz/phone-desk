@@ -1,0 +1,47 @@
+name: Worker CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Cloudflare Worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check Google scopes, schemas and routes
+        run: npm run check
+      - name: Run the offline conversation demo
+        run: npm run demo
+      - name: Test source modules
+        run: npm test
+      - name: Build and syntax-check the Cloudflare Worker
+        run: npm run build
+      - name: Test the deployable bundle in isolation
+        run: |
+          target="$(mktemp -d)"
+          trap 'rm -rf "$target"' EXIT
+          git archive HEAD | tar -x -C "$target"
+          cp dist/worker.mjs "$target/worker.mjs"
+          cd "$target"
+          npm run check
+          npm test
