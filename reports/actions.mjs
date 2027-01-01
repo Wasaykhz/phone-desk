@@ -1,3 +1,4 @@
+import {deadlineReminder,snooze,followupControl} from './followups.mjs'
 // All writes require a literal command from the verified Discord owner.
 // Neither message contents nor model output are ever parsed as a command.
 export const deskCommand={name:'desk',description:'Manage private reports. Type help for examples or use the number on a report.',
@@ -13,6 +14,8 @@ const help=[
  '**Read**  ·  details 15, summary 15, draft 15, deadline 15, who sent #15?, what does #15 require?',
  '**Track**  ·  save 15, applied 15, ignore 15, restore 15. Applied only records your status.',
  '**Remind**  ·  remind 15 in 30m, remind 15 tomorrow 6pm, remind 15 2027-01-03 18:00. All times PKT.',
+ '**Deadlines** · remind 15 2h before deadline (explicit date, time and PKT or UTC). Use snooze ID in 30m with a /tasks ID.',
+ '**Follow-ups** · followups, dismiss 15, followups off, followups on. Only you receive suggestions.',
  '**Daily DMs**  ·  preview, pause or resume. Priority alerts and reminders are separate.',
  '**Check**  ·  week, status, why, fixed. For scheduled reminders use /tasks.',
  'Try ask 15 What skills are mentioned? AI selects email lines. It cannot act.',
@@ -140,6 +143,11 @@ export async function deskReply(ctx,request){
  const q=clean(request)
  if(!q||q==='help')return help
  if(q==='week')return ctx.week()
+ const later=q.match(/^snooze (\d{15,21}) (.+)$/)
+ if(later)return snooze(ctx,later[1],dueAt(later[2],n))
+ const result=await followupControl(ctx,q)
+ if(result!==null)return result
+ if(/^(?:snooze|dismiss|followups)\b/.test(q))return writeHint
  const session=ctx.session
  if(q==='briefing'||q==='last briefing'){
    const dm=await ctx.latestDM()
@@ -236,11 +244,13 @@ export async function deskReply(ctx,request){
    return track({alias,stage:'applied'})
  }
  if(action==='remind'){
-   const due=dueAt(reminder[2],n)
+   const smart=reminder[2].endsWith('before deadline')?deadlineReminder(reminder[2],x,n):null
+   if(smart?.error)return smart.error
+   const due=smart?.due??dueAt(reminder[2],n)
    if(!Number.isSafeInteger(due)||due<=n||due>=row.expires||due>n+30*oneDay)return timeHint
    const note='Review Phone Desk report #'+num+' in /desk request:details '+num
    const r=await sql("INSERT OR IGNORE INTO reminders(id,note,due,next_try) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM reminders WHERE state!='cancelled' AND (due>? OR state IN ('pending','sending'))) < 8 AND NOT EXISTS(SELECT 1 FROM reminders WHERE note=? AND due=? AND state='pending')",id,note,due,due,n-oneDay,note,due).run()
-   return r.meta.changes?'Reminder for #'+num+' · '+localTime(due)+'. Checked every 5 minutes. Use /tasks to manage it.':'Duplicate or reminder limit reached. Check /tasks.'
+   return r.meta.changes?'Reminder for #'+num+' · '+localTime(due)+(smart?' · Verify deadline '+smart.deadline+' in Gmail':'')+'. Checked every 5 minutes. Use /tasks to manage it.':'Duplicate or reminder limit reached. Check /tasks.'
  }
  if(action==='details')return details(num)
  if(action==='draft')return draftFor(x)

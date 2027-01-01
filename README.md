@@ -16,6 +16,12 @@ Ask **“Aaj kya karun?”** to review deadlines, pending reminders and current 
 
 Use `/desk request:profile help` to opt into an encrypted goal, selected skills, reply language and style. The [planner](reports/coach.mjs) uses a fixed vocabulary. Mail and conversations cannot silently add long-term facts.
 
+## Reminders and follow-ups
+
+Use `/desk request:remind 41 2h before deadline` for a report with a complete date and a time in PKT or UTC. Check the converted time against Gmail. Use `/tasks` to find the reminder ID if you want to snooze it.
+
+A private briefing can include up to two [follow-up suggestions](reports/followups.mjs) for deadlines, recent reminders, requests or tracked applications. Use `/desk request:followups` to review them and `/desk request:followups off` to pause suggestions. These rules run locally. Only the owner can schedule a reminder, and no one else is contacted.
+
 ## Why I built it
 
 I wanted one place to catch internship openings, course deadlines and messages that need a reply. An early version showed zero highlights even when messages were unread. The interface made two different counts look interchangeable. The current briefing separates inbox activity from the smaller set of messages it can safely summarize.

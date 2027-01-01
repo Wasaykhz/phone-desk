@@ -18,6 +18,27 @@ Planning reads up to 30 recent, unexpired reports excluding ignored items. It se
 
 The planner uses existing reminder notes and Google Tasks totals. It has no Google Tasks titles. Check the coverage line for stale or partial scans. LinkedIn information comes from emails only.
 
+## Reminders and follow-ups
+
+Use the **request** field of `/desk`. Replace 41 with an active report number and ID with the full numeric reminder ID from `/tasks`.
+
+| Request | Result |
+| --- | --- |
+| `remind 41 2h before deadline` | Uses the email deadline. Also accepts `30m` and `1d`. |
+| `snooze ID in 30m` | Moves a pending or recently sent reminder to 30 minutes from now if that is later. |
+| `snooze ID tomorrow 10am` | Moves it to 10 AM PKT tomorrow and issues a new ID. |
+| `followups` | Shows up to five suggestions, including ones already shown in a DM. |
+| `dismiss 41` | Hides suggestions for that report through expiry. Keeps the report and alarms. |
+| `followups off` or `followups on` | Pauses or resumes briefing suggestions. On-demand review stays available. |
+
+Deadline offsets need a complete calendar date, time and PKT or UTC zone in the retained deadline field. The minimum lead is five minutes. If the email omits information, verify it and give an explicit time such as `remind 41 tomorrow 10am`. A reminder is a snapshot. Later email edits and rescheduling do not move it automatically. Use `/cancel` and recreate it when necessary.
+
+The scheduler checks every five minutes. Reminders must be within 30 days and report reminders must precede report expiry. Snooze accepts pending reminders and those sent within 24 hours. Resolve uncertain deliveries manually in `/tasks`. A snooze replaces the old ID. Use the new ID for later changes.
+
+The Worker considers up to 16 active candidates and shows at most two suggestions in each private briefing when space permits. It prioritizes deadlines within 48 hours, reminders sent 2–24 hours ago, applications tracked for at least three days, then saved items and requests at least a day old. Ignored and dismissed items, closed or offer stages, and reports with pending or unresolved reminders are excluded. It cannot tell whether you already replied. Check the original thread before acting.
+
+The bot records which suggestions it showed to avoid repeating them across briefings. A lost Discord acknowledgement also suppresses repeats. Preview and manual review leave this history unchanged. The existing `pause` command pauses the whole briefing. Timed reminders and priority notices are independent.
+
 ## Optional long-term preferences
 
 Use one request per setting. Each update replaces just that field. No profile is saved automatically.

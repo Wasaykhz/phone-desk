@@ -2,6 +2,13 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 11 · Deadline reminders and proactive follow-ups
+
+- Added explicit deadline offsets, PKT confirmation and snoozing with fresh delivery IDs.
+- Added local follow-up suggestions to private briefing windows, with on-demand review, dismissal and pause controls. No additional messages to external contacts or AI requests.
+- Reused the reminder queue, owner checks, five-minute trigger and daily briefing reservations. The seven-day monitor retains its original counters and start time.
+- Added synthetic tests for date conversion, concurrent requests, delivery failures, expiry, privacy and message limits. See the [command guide](docs/commands.md#reminders-and-follow-ups).
+
 ## Phase 10 · Personal planning and preferences
 
 - Added encrypted, opt-in goals, skills, language and response style. Explicit settings survive a chat reset at 24 hours. The owner can inspect or remove them.

@@ -910,3 +910,160 @@ test('Phase 10 · maximum plan size, source evidence and action boundaries',asyn
  assert.match(await run('remind me about it'),/Nothing changed/)
  assert.equal(sql.prepare('SELECT count(*) n FROM reminders').get().n,3)
 })
+
+import {strictDeadline,appendFollowups} from '../reports/followups.mjs'
+const stampUTC=ms=>new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC'
+test('Phase 11 · explicit dates, leap days, noon, midnight and rollover across PKT and UTC',()=>{
+ for(const [value,ms] of [
+   ['29 Feb 2028 at 12 am PKT',Date.UTC(2028,1,28,19)],
+   ['March 4, 2027 12:05pm UTC',Date.UTC(2027,2,4,12,5)],
+   ['2027-01-01 00:01 PKT',Date.UTC(2026,11,31,19,1)]
+ ])assert.equal(strictDeadline(value),ms)
+ for(const text of ['tomorrow 2pm PKT','2027-02-29 11:00 UTC','2 Mar 2027 5pm','2027-11-30','02-03-2027 12:30 PKT',
+   '31 Apr 2027 12pm PKT','Jan 4 2027 25:00 UTC','Feb 3 2027 10:80 UTC','Jan 1 2027 5 EST','2 Mar 2027 5 UTC','Jan 1 2027 9am UTC save 1'])
+   assert.ok(Number.isNaN(strictDeadline(text)),text)
+})
+test('Phase 11 · a signed owner request uses a precise lead time once and stores only a reference',async t=>{
+ const a=await actionFixture(t),deadline=Math.floor((now+day)/60000)*60000
+ assert.equal(await a.push(packet([{...fakeRow(3),deadline:stampUTC(deadline)}])),204)
+ assert.equal(await a.run('remind 3 2h before deadline',undefined,'outsider'),'')
+ assert.match(await a.run('remind 3 2h before deadline'),/Verify deadline .* PKT/)
+ assert.match(await a.run('remind 3 120m before deadline'),/Duplicate/)
+ const rows=a.sql.prepare('SELECT * FROM reminders').all()
+ assert.equal(rows.length,1);assert.equal(rows[0].due,deadline-7200000)
+ assert.equal(rows[0].note,'Review Phone Desk report #3 in /desk request:details 3')
+})
+test('Phase 11 · missing zones, changed dates, time limits and indirect commands never schedule',async t=>{
+ const a=await actionFixture(t)
+ await a.push(packet([{...fakeRow(3),deadline:stampUTC(now+day),summary:'Date postponed.'},
+  {...fakeRow(4),deadline:stampUTC(now+9*day)},{...fakeRow(5),deadline:stampUTC(now+day)}]))
+ for(const q of ['remind 1 1h before deadline','remind 3 1h before deadline','remind 4 1h before deadline',
+  'remind 5 3m before deadline','remind 5 2d before deadline','remind the first one 2h before deadline',
+  'remind 5 1h before deadline and save 5'])await a.run(q)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM reminders').get().n,0)
+})
+test('Phase 11 · snooze moves a pending or sent reminder exactly once and refreshes its nonce',async t=>{
+ const a=await actionFixture(t)
+ await a.run('remind 1 in 10m')
+ const current=()=>a.sql.prepare('SELECT * FROM reminders').get()
+ const first=current()
+ assert.match(await a.run('snooze '+first.id+' in 5m'),/later/)
+ assert.match(await a.run('snooze '+first.id+' in 30m'),/Snoozed/)
+ const second=current()
+ assert.notEqual(second.id,first.id);assert.ok(second.due>first.due)
+ assert.doesNotMatch(await a.run('snooze '+first.id+' in 1h'),/Snoozed/)
+ a.sql.prepare("UPDATE reminders SET state='sent',tries=2,due=?").run(now)
+ assert.match(await a.run('snooze '+second.id+' in 1h'),/Snoozed/)
+ assert.equal(current().tries,0);assert.equal(current().state,'pending')
+ assert.equal(current().due,current().next_try)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM reminders').get().n,1)
+})
+test('Phase 11 · snooze refuses expired references, uncertain sends, duplicates and simultaneous changes',async t=>{
+ const a=await actionFixture(t)
+ await a.run('remind 1 in 10m')
+ const key=a.sql.prepare('SELECT id FROM reminders').get().id
+ const later=s=>a.run('snooze '+key+' '+s)
+ assert.match(await later('in 8d'),/No change/)
+ await a.run('remind 1 tomorrow 7pm')
+ assert.match(await later('tomorrow 7pm'),/No change/)
+ for(const state of ['failed','sending','uncertain','cancelled']){
+   a.sql.prepare('UPDATE reminders SET state=? WHERE id=?').run(state,key)
+   assert.doesNotMatch(await later('in 1h'),/Snoozed/)
+ }
+ a.sql.prepare("UPDATE reminders SET state='pending' WHERE id=?").run(key)
+ assert.equal((await Promise.all([later('in 2h'),later('in 3h')])).filter(x=>x.includes('Snoozed')).length,1)
+})
+test('Phase 11 · saved, applied and dismissed suggestions follow owner actions, expiry and explicit pauses',async t=>{
+ const a=await actionFixture(t)
+ await a.run('save 1');await a.run('applied 2')
+ assert.match(await a.run('followups'),/No suggestions/)
+ a.sql.prepare('UPDATE opportunities SET changed=?').run(now-4*day)
+ const list=await a.run('followups')
+ assert.match(list,/#2 · Applied/);assert.match(list,/#1 · Saved/)
+ assert.doesNotMatch(list,/Recruiter|internship|availability/)
+ assert.match(await a.run('dismiss 2'),/dismissed/)
+ assert.doesNotMatch(await a.run('فالو اپ'),/#2/)
+ await a.run('remind 1 in 1h')
+ assert.match(await a.run('followups'),/No suggestions/)
+ await a.run('followups off')
+ assert.equal(a.sql.prepare("SELECT at_ms FROM health WHERE kind='followups_paused'").get().at_ms,1)
+ await a.run('followups on')
+ assert.equal(a.sql.prepare("SELECT at_ms FROM health WHERE kind='followups_paused'").get().at_ms,0)
+ await expireReports(a.env,now+8*day)
+ assert.equal(a.sql.prepare('SELECT COUNT(*) n FROM desk_followups').get().n,0)
+})
+test('Phase 11 · ignore, closed opportunities, uncertain alerts and pending reminders suppress suggestions',async t=>{
+ const a=await actionFixture(t)
+ await a.run('ignore 1');await a.run('save 2')
+ a.sql.exec("UPDATE opportunities SET stage='closed',changed=0")
+ await a.push(packet([{...fakeRow(3),deadline:stampUTC(now+day)}]))
+ await a.run('remind 3 in 1h')
+ for(const state of ['pending','sending','failed','uncertain']){
+   a.sql.prepare('UPDATE reminders SET state=?').run(state)
+   assert.match(await a.run('followups'),/No suggestions/)
+ }
+ a.sql.prepare("UPDATE reminders SET state='sent',due=?").run(now-10800000)
+ assert.match(await a.run('followups'),/#3 · Verify deadline/)
+})
+async function followupMail(a){
+ const items=[1,2,3].map(i=>({...fakeRow(i),ts:a.base-i,deadline:stampUTC(a.base+i*3600000),domain:'example.org'}))
+ assert.equal(await a.push(packet(items,{at:a.base})),204)
+}
+test('Phase 11 · private briefing caps suggestions, ranks dates and never changes original card order or test start',async t=>{
+ const a=dmSetup(t);await followupMail(a)
+ a.sql.prepare("INSERT INTO health VALUES('week:start',?)").run(a.base-3600000)
+ await Promise.all([a.run(),a.run()])
+ const dms=()=>a.posted.filter(x=>x.url.endsWith('/'+a.dm+'/messages'))
+ assert.equal(dms().length,1)
+ const post=dms()[0]
+ assert.match(post.content,/#1 · Verify deadline.*\n• #2 · Verify deadline/)
+ assert.doesNotMatch(post.content,/#3 ·/)
+ assert.equal(post.embeds.length,3);assert.ok(post.content.length<=2000)
+ await a.run(9)
+ assert.doesNotMatch(dms()[1].content,/Follow-ups/)
+ assert.equal(a.sql.prepare("SELECT at_ms FROM health WHERE kind='week:start'").get().at_ms,a.base-3600000)
+ assert.ok(a.posted.filter(x=>!dms().includes(x)).every(p=>!JSON.stringify(p).includes('Follow-ups')))
+})
+for(const mode of ['limited','uncertain'])test('Phase 11 · suppress duplicate suggestions after Discord delivery is '+mode,async t=>{
+   const a=dmSetup(t,mode);await followupMail(a);await a.run()
+   const count=()=>a.sql.prepare('SELECT COUNT(*) n FROM desk_followups').get().n
+   assert.equal(count(),mode==='limited'?0:2)
+   await a.run(0.2);assert.equal(count(),2)
+})
+test('Phase 11 · pause and missing storage preserve normal private delivery',async t=>{
+ const a=dmSetup(t);await followupMail(a)
+ a.sql.exec("INSERT INTO health VALUES('followups_paused',1)")
+ await a.run()
+ assert.doesNotMatch(a.posted[0].content,/Follow-ups/)
+ a.sql.exec("UPDATE health SET at_ms=0 WHERE kind='followups_paused'; CREATE TABLE desk_followups(bad TEXT)")
+ await a.run(9)
+ assert.equal(a.posted.filter(x=>x.url.endsWith('/'+a.dm+'/messages')).length,2)
+})
+test('Phase 11 · follow-ups cannot crowd out the seven-day summary',async()=>{
+ const body={content:'z'.repeat(1980)},before=body.content
+ const ctx={n:now,sql:()=>({first:async()=>null,run:async()=>{},all:async()=>({results:[{stage:'saved',changed:now-2*day}]})}),
+   read:async()=>[fakeRow()]}
+ assert.deepEqual(await appendFollowups(ctx,body),[]);assert.equal(body.content,before)
+})
+test('Phase 11 · older requests and delivered reminders get one private check-in across later windows',async t=>{
+ const a=dmSetup(t)
+ await a.insert(1)
+ const direct={...fakeRow(2),ts:a.base-26*3600000,kind:'direct',sender:'Example'}
+ assert.equal(await a.push(packet([direct],{at:a.base})),204)
+ a.sql.prepare("INSERT INTO reminders VALUES(?,?,?,?,1,'sent')").run('demo','Review Phone Desk report #1 in /desk request:details 1',a.base-3*3600000,a.base)
+ await a.run();await a.run(9)
+ const dms=a.posted.filter(p=>p.url.endsWith('/'+a.dm+'/messages'))
+ assert.match(dms[0].content,/#1 · Reminder sent/)
+ assert.match(dms[0].content,/#2 · Check whether/)
+ assert.doesNotMatch(dms[1].content,/Follow-ups/)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM desk_followups').get().n,2)
+})
+test('Phase 11 · Google extraction through scheduling accepts a real date format without changing Google scopes',async t=>{
+ const a=await actionFixture(t)
+ const g=google([],a.env.REPORTS_SIGNING_KEY)
+ const when=stampUTC(now+day)
+ const row=g.select(synth(6,'Application deadline','Please apply by '+when+'.','example.org'))
+ assert.equal(row.deadline,when)
+ assert.equal(await a.push(packet([row])),204)
+ assert.match(await a.run('remind 3 1h before deadline'),/Reminder for #3/)
+})

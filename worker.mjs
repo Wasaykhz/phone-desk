@@ -1,3 +1,4 @@
+import {appendFollowups,markFollowups} from './reports/followups.mjs'
 import {coachIntent,coachReply,profileReply,chatPreferences} from './reports/coach.mjs'
 import {selectEvidence} from './reports/select.mjs'
 import {weekTick,recordWindow,weekView} from './reports/week.mjs'
@@ -601,6 +602,7 @@ async function command(i,env,session) {
         if(q==='preview'){
           const {items,body}=await buildOwnerDM(env,n,null)
           await enrichBrief(env,n,'preview:'+i.id,items,body)
+          await appendFollowups(followupContext(env,n),body).catch(()=>{})
           session?.stage(items,'preview')
           body.content=body.content.replace('briefing','briefing · Private preview')
           return body
@@ -1410,6 +1412,9 @@ async function buildOwnerDM(env,n,after){
   const content=await dailyHeader(env,n,items,scope,status,total,gCount,li[0]?.total||0);
   return {high,items,body:{content,allowed_mentions:{parse:[]},embeds:items.map(x=>briefCard(x,null,n))}};
 }
+function followupContext(env,n){
+  return {n,pipelineSchema,sql:(q,...args)=>db(env,q,...args),read:rows=>decryptRows(env,rows,n)}
+}
 async function enrichBrief(env,n,id,items,body){
     let mode='basic';
     if(items.length){
@@ -1449,7 +1454,7 @@ async function ownerDM(env,n){
      RETURNING attempt`,period,n).first();
   if(!claim)return;
   const dmContext=await reportSession(env,n,'dm');
-  let state='failed',next=0,mode='basic',weekly='';
+  let state='failed',next=0,mode='basic',weekly='',suggested=[];
   const call=(path,data)=>fetch(API+path,{method:data?'POST':'GET',redirect:'error',
     headers:{'User-Agent':agent(env),Authorization:'Bot '+env.DISCORD_BOT_TOKEN,'Content-Type':'application/json'},
     body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(4500)});
@@ -1464,6 +1469,7 @@ async function ownerDM(env,n){
     mode=await enrichBrief(env,n,period,items,body);
     weekly=await weekView(env,n,true).catch(()=>'');
     if(weekly)body.content+='\n\n'+weekly;
+    suggested=await appendFollowups(followupContext(env,n),body).catch(()=>[]);
     state='uncertain';
     const sent=await read(await call('/channels/'+channel.id+'/messages',{...body,nonce:'pdm'+period,enforce_nonce:true}));
     if(sent.channel_id===channel.id&&sent.author?.id===env.APP_ID&&idPattern.test(sent.id))state='sent';
@@ -1475,6 +1481,8 @@ async function ownerDM(env,n){
   if(state==='sent')updates.push(db(env,"INSERT INTO health(kind,at_ms) VALUES('owner_dm_seq',?) ON CONFLICT(kind) DO UPDATE SET at_ms=MAX(health.at_ms,excluded.at_ms)",high));
   await env.DB.batch(updates);
   if(state==='sent'){dmContext.stage(items,'briefing');await dmContext.flush().catch(()=>{});}
+  if(suggested.length&&['sent','uncertain'].includes(state))
+    await markFollowups(followupContext(env,n),suggested).catch(()=>{});
   if(slot)await recordWindow(env,slot,state,mode).run().catch(()=>{});
   if(weekly&&state==='sent')await stamp(env,'week:shared',n).catch(()=>{});
   return state;

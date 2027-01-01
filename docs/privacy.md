@@ -18,6 +18,12 @@ Phone Desk assumes one owner in one private Discord server. Give the bot a dedic
 - `/forget` clears both forms of context and long-term preferences. `/memory action:off` also pauses new memory. These controls leave Discord history, reminders, reports, provider records and usage counters alone.
 - Reports expire seven days after the source message timestamp. Scheduled cleanup requires the cleanup setting. Confirm the cron is running before relying on deletion. Past DMs are separate copies.
 
+## Reminder privacy
+
+The Worker evaluates deadlines and possible follow-ups locally using existing filtered records. This adds no model call, permission or external destination. Report reminder notes contain a numeric reference and command. Keep custom reminder notes non-sensitive. A snooze reuses the note and replaces its ID.
+
+The Worker creates `desk_followups` on first use. It holds a report number and a shown or dismissed flag. A foreign key removes that flag when its report is deleted. The briefing preference stays in the health table. No suggested reply or email is sent to another person. The existing private DM carries only a short suggestion with the report number and, where relevant, a converted deadline. Normal briefing cards still contain excerpts.
+
 ## Limits of automation
 
 Sensitive-mail filters are heuristic. They can omit useful messages or miss sensitive material. The Google inbox collector needs read-only message access. Attachments are skipped. AI summaries can misinterpret context even when individual words occur in the source. Verify deadlines, senders and decisions in Gmail.
