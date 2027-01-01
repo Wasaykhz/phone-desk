@@ -9,6 +9,7 @@ const help=[
  'In #desk choose /desk. Try jobs, then “explain the second one” and “what skills does it need?”',
  'For a scheduled DM try “second item in the briefing”. Use context to see the current list. Write actions always require an exact report number.',
  '**Plan** · plan, matches, why the first one, my reminders. Try “aaj kya karun?”',
+ '**Opportunities** · internships, opportunities, updates, pipeline, pipeline applied. Try stage 15 interview or untrack 15.',
  '**Preferences** · profile, profile help, remember goal ai engineering, remember skills python, sql, clear profile.',
  '**Browse**  ·  today, jobs, pending, saved. Add a page number, e.g. jobs 2.',
  '**Read**  ·  details 15, summary 15, draft 15, deadline 15, who sent #15?, what does #15 require?',

@@ -18,6 +18,12 @@ Phone Desk assumes one owner in one private Discord server. Give the bot a dedic
 - `/forget` clears both forms of context and long-term preferences. `/memory action:off` also pauses new memory. These controls leave Discord history, reminders, reports, provider records and usage counters alone.
 - Reports expire seven days after the source message timestamp. Scheduled cleanup requires the cleanup setting. Confirm the cron is running before relying on deletion. Past DMs are separate copies.
 
+## Opportunity tracking
+
+Shortlists and thread comparisons use existing encrypted reports inside the Worker. The tracker stores an alias such as `Report-41`, a stage and a timestamp. These persist until removed. Mail titles, thread IDs and excerpts are never copied to the tracker. Once the report expires, the alias alone cannot recover the source or match a future email. Use non-sensitive names for custom aliases.
+
+Neither an incoming email nor generated text changes a stage. Only the owner's explicit command does so. A matching thread suggests a connection and does not prove an application outcome. No additional model, mailbox permission or external recipient is involved.
+
 ## Reminder privacy
 
 The Worker evaluates deadlines and possible follow-ups locally using existing filtered records. This adds no model call, permission or external destination. Report reminder notes contain a numeric reference and command. Keep custom reminder notes non-sensitive. A snooze reuses the note and replaces its ID.

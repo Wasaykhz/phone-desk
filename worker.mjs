@@ -1,3 +1,4 @@
+import {internshipSignal,opportunityView,opportunityReply} from './reports/opportunities.mjs'
 import {appendFollowups,markFollowups} from './reports/followups.mjs'
 import {coachIntent,coachReply,profileReply,chatPreferences} from './reports/coach.mjs'
 import {selectEvidence} from './reports/select.mjs'
@@ -142,7 +143,7 @@ async function reportSession(env,n,slot='desk'){
     const session={enabled:true,state,select:(view,focus)=>{staged={...view,focus}},
       stage:(items,source,focus=0)=>{
         if(!items)staged={...state,focus};
-        else staged={ids:items.map(x=>x.seq),jobs:items.filter(x=>['opportunity','jobs','interview','application'].includes(x.kind)).map(x=>x.seq),focus,source};
+        else staged={ids:items.map(x=>x.seq),jobs:items.filter(x=>['opportunity','jobs','interview','application'].includes(x.kind)||internshipSignal(x)).map(x=>x.seq),focus,source};
       },
       flush:async()=>{
         if(!staged)return;
@@ -209,6 +210,7 @@ function localRoute(i){
   if(!['ask','quick'].includes(i.data.name))return ''
   const q=i.data.options?.find(o=>o.name==='question')?.value
   if(typeof q!=='string'||q.length>250||/[\r\n\0]/.test(q))return ''
+  if(opportunityView(q.trim().toLowerCase()))return 'opportunities'
   const intent=coachIntent(q)
   if(intent)return intent
   if(/^(?:remember (?:goal|language|style|skills)\b|clear profile\b)/i.test(q.trim()))return 'guide'
@@ -596,6 +598,10 @@ async function command(i,env,session) {
         if(!/[\r\n\0]/.test(opts.request)&&q.length<=250){
           const c=coachContext(env,n,session)
           if(!route&&/^(?:remember(?: |$)|profile help$|clear profile$)/.test(q))return profileReply(c,q)
+          if(!route||route==='opportunities'){
+            const result=await opportunityReply({...c,pipelineSchema},q)
+            if(result!==null)return result
+          }
           const intent=coachIntent(q)
           if(intent)return await coachReply(c,intent,q)
         }
@@ -1356,7 +1362,7 @@ function hiringSignal(x){
 }
 function briefCard(x,pick,n){
   const linkedin=/(^|\.)linkedin\.com$/.test(x.domain);
-  const category=reasons[x.kind][1];
+  const category=internshipSignal(x)?(x.kind==='jobs'?'Internship mentions in digest':'Internship mention'):reasons[x.kind][1];
   const from=[x.sender,x.address?'`'+x.address+'`':x.domain].filter(Boolean).join(' · ');
   const review=localReview(x,n),trend=hiringSignal(x);
   const notice=(x.domain==='training.example.org'&&['Academy workshop application','Academy participant photos'].includes(x.title))||

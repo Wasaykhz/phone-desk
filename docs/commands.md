@@ -18,6 +18,31 @@ Planning reads up to 30 recent, unexpired reports excluding ignored items. It se
 
 The planner uses existing reminder notes and Google Tasks totals. It has no Google Tasks titles. Check the coverage line for stale or partial scans. LinkedIn information comes from emails only.
 
+## Internships and applications
+
+In `/desk`, enter one request at a time. The numbers below are examples. Use the report ID displayed with the email, even when it appears second or third in your list.
+
+| Request | Result |
+| --- | --- |
+| `internships` | Ranked internship mentions in recent untracked threads. |
+| `opportunities` | Broader leads including job digests, projects and competitions. |
+| `updates` | Application and interview signals with matching tracker entries when the Gmail thread matches. |
+| `save 41` | Track report 41 as saved. Use this once before changing the stage. |
+| `stage 41 applied` | Record a submission. Supported stages are saved, applied, interview, offer and closed. |
+| `pipeline` | Show stage counts and up to four entries with time in stage, next steps and pending reminders. |
+| `pipeline interview` | Show interviews. Use any one stage as a filter. |
+| `untrack 41` | Remove that numbered entry. Use `/cancel` separately for pending reminders. |
+
+Add a page number, for example `internships 2` or `pipeline applied 2`. The exact read commands also work in `/ask` and `/quick`. Try `internships dikhao` or `میری درخواستیں`. Use `/desk` for changes. A mixed tracker page can contain custom aliases, so use `details 41` for a report on that page.
+
+### How leads are selected
+
+The Worker checks up to 40 recent, unexpired, non-ignored reports. It compares Gmail thread IDs with retained tracked sources and groups messages by thread. A matching thread can contain multiple listings. A reply in another thread may be unrelated or go unmatched. Check the source link before acting.
+
+Internship mentions use English keywords such as *intern* and *internship*. For job digests the preview favors the first internship fragment when available. Skills and goals use the planner's keyword weights. Earlier complete deadlines break ties, followed by recency. Clear closure phrases and precise past deadlines can exclude a lead. Uncertain dates still need manual review. The two scheduled briefings label internship mentions among existing highlights.
+
+The tracker shares the 12-entry limit with `/track` and `/network`. Stage totals cover all entries, including custom aliases and closed items. After the seven-day source expires, the tracker retains a numbered reference, stage and timestamp. Use `stage` or `untrack` with that number. Manage custom aliases through `/track`.
+
 ## Reminders and follow-ups
 
 Use the **request** field of `/desk`. Replace 41 with an active report number and ID with the full numeric reminder ID from `/tasks`.

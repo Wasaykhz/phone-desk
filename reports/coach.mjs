@@ -31,7 +31,7 @@ const normalize=s=>s.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.?!؟]+$
 
 // The memory revision prevents an in-flight change from undoing a reset.
 // Comparing the previous ciphertext also rejects conflicting profile edits.
-async function openProfile(c,clear=false){
+export async function openProfile(c,clear=false){
  const gate=await c.gate()
  if(!gate?.enabled)return null
  const key=await c.key()
@@ -90,7 +90,7 @@ export function coachIntent(input){
  if(/^(?:why this one|why (?:this|it|the (?:first|second|third) one)|why #\d{1,8}|yeh? kyun|yeh? kyu|is ko kyun|یہ کیوں)$/.test(q))return 'why'
  return ''
 }
-function rank(x,p){
+export function rank(x,p){
  const body=x.title+' '+x.summary
  const skills=(p.skills||[]).filter(s=>new RegExp('(?:^|[^a-z0-9+])'+s.replaceAll('+','\\+')+'(?![a-z0-9+#])','i').test(body))
  const goal=p.goal||'ai engineering'

@@ -16,6 +16,19 @@ Ask **“Aaj kya karun?”** to review deadlines, pending reminders and current 
 
 Use `/desk request:profile help` to opt into an encrypted goal, selected skills, reply language and style. The [planner](reports/coach.mjs) uses a fixed vocabulary. Mail and conversations cannot silently add long-term facts.
 
+## Track an internship from your phone
+
+Start with `/desk request:internships`. The [shortlist](reports/opportunities.mjs) groups recent email by Gmail thread and ranks leads against optional skills and goals. Open Gmail to check each listing, especially when a LinkedIn digest mentions several employers.
+
+| In the request field | What happens |
+| --- | --- |
+| `save 41` | Adds a report to the tracker. |
+| `stage 41 applied` | Records a submission you completed yourself. |
+| `updates` | Shows application and interview emails, with matching tracked threads where available. |
+| `pipeline` | Shows stage totals, time in stage, next steps and pending reminders. |
+
+Replace 41 with your report number. These [commands](docs/commands.md#internships-and-applications) run inside the Worker. Phone Desk cannot verify live vacancies, submit applications or change a stage based on an email.
+
 ## Reminders and follow-ups
 
 Use `/desk request:remind 41 2h before deadline` for a report with a complete date and a time in PKT or UTC. Check the converted time against Gmail. Use `/tasks` to find the reminder ID if you want to snooze it.

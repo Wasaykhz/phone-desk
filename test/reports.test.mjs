@@ -1067,3 +1067,180 @@ test('Phase 11 · Google extraction through scheduling accepts a real date forma
  assert.equal(await a.push(packet([row])),204)
  assert.match(await a.run('remind 3 1h before deadline'),/Reminder for #3/)
 })
+
+test('Phase 12 · internships use saved skills, retain positions across languages and avoid model calls',async t=>{
+ const {run,env,sql}=await flow(t)
+ env.AI_ENABLED='no'
+ await run('remember skills python, sql')
+ await run('remember goal software engineering')
+ for(const q of ['internships','internships dikhao','انٹرن شپس']){
+   const list=await chat10(run,q)
+   assert.match(list,/Internship mentions.*2 threads/)
+   assert.match(list,/1\. \*\*#3 · New software internship/)
+   assert.match(list,/Lahore · software engineering, python/)
+   assert.match(list,/2\. \*\*#1 · AI internship/)
+   assert.match(list,/mail.google.com/)
+ }
+ assert.match(await run('explain the first one'),/New software internship/)
+ assert.match(await run('why the second one'),/AI internship/)
+ assert.equal(sql.prepare('SELECT count(*) n FROM asks').get().n,0)
+ assert.equal(sql.prepare('SELECT count(*) n FROM opportunities').get().n,0)
+})
+test('Phase 12 · separate projects, digests and internships without implying a role is open',async t=>{
+ const {run,push}=await actionFixture(t)
+ await push(packet([
+   {...fakeRow(3),kind:'project',title:'Open source hackathon'},
+   {...fakeRow(4),kind:'jobs',title:'Job listings',summary:'Senior SQL role; Python intern, remote; Research director',location:'Karachi',deadline:'tomorrow'},
+   {...fakeRow(5),kind:'trends',title:'Internship hiring trends'},
+   {...fakeRow(6),kind:'suggestion',title:'Connect with a software intern'}
+ ]))
+ const list=await run('internships')
+ assert.match(list,/Job digest · check each listing[\s\S]*Python intern, remote/)
+ assert.doesNotMatch(list,/director|Senior SQL|Connect with|hiring trends|hackathon/)
+ assert.match(await run('opportunities'),/Open source hackathon/)
+ assert.match(list,/Verify availability and eligibility/)
+})
+test('Phase 12 · newest thread evidence wins and tracked applications do not resurface as new leads',async t=>{
+ const {run,push,sql}=await flow(t)
+ await run('save 1')
+ const original=sql.prepare('SELECT * FROM opportunities').get()
+ await push(packet([
+   {...fakeRow(6),thread:fakeRow(1).thread,ts:now,kind:'interview',title:'Interview invitation',summary:'stage 1 interview'},
+   {...fakeRow(7),thread:fakeRow(5).thread,ts:now,kind:'mail',title:'Internship applications are closed'}
+ ]))
+ assert.match(await run('internships'),/No results/)
+ const updates=await run('updates')
+ assert.match(updates,/#4 · Interview invitation/)
+ assert.match(updates,/Same thread as Report-1 · saved/)
+ assert.match(await run('pipeline'),/Same thread · check details 4/)
+ assert.deepEqual(sql.prepare('SELECT * FROM opportunities').get(),original)
+ assert.match(await run('details 4'),/Interview invitation/)
+})
+test('Phase 12 · same subject across two threads remains distinct and each thread appears once',async t=>{
+ const {run,push}=await actionFixture(t)
+ await push(packet([
+  {...fakeRow(4),title:'AI internship',thread:fakeRow(1).thread,ts:now,summary:'Updated listing'},
+  {...fakeRow(5),title:'AI internship',summary:'Other organization'}
+ ]))
+ const list=await run('internships')
+ assert.match(list,/2 threads/);assert.match(list,/Other organization/);assert.match(list,/Updated listing/)
+ assert.doesNotMatch(list,/send your CV/)
+})
+test('Phase 12 · explicit stage changes, reminder visibility, stage filters and removal preserve alarms',async t=>{
+ const {run,sql}=await flow(t)
+ assert.match(await run('stage 1 interview'),/No change/)
+ await run('save 1');await run('remind 1 in 1h')
+ await run('applied 3')
+ assert.doesNotMatch(await run('internships'),/New software internship|AI internship/)
+ for(const stage of ['interview','offer','closed','saved','applied']){
+   assert.match(await run('stage #1 '+stage),new RegExp('Report-1 · '+stage))
+   const result=await run('pipeline '+stage)
+   assert.match(result,/#1 · AI internship/)
+   assert.match(result,/Reminder · .* PKT/)
+   if(stage!=='applied')assert.doesNotMatch(result,/New software internship/)
+   assert.match(await run('stage 1 '+stage),/No change/)
+ }
+ assert.match(await run('untrack 1'),/Removed Report-1/)
+ assert.match(await run('internships'),/AI internship/)
+ assert.equal(sql.prepare("SELECT count(*) n FROM reminders WHERE state='pending'").get().n,1)
+ assert.equal(sql.prepare('SELECT count(*) n FROM opportunities').get().n,1)
+})
+test('Phase 12 · ignore and expiry remove source data without stranding a stage or storing mail',async t=>{
+ const {run,env,sql}=await flow(t)
+ await run('save 1');await run('save 3');await run('ignore 1')
+ assert.doesNotMatch(await run('pipeline'),/AI internship/)
+ await expireReports(env,now+8*day)
+ const list=await run('pipeline')
+ assert.match(list,/Report-1 · source unavailable/)
+ assert.doesNotMatch(list,/internship|mail.google|Lahore|Karachi/)
+ assert.doesNotMatch(JSON.stringify(sql.prepare('SELECT * FROM opportunities').all()),/internship|Recruiter|Lahore|Karachi|mail.google/i)
+ assert.match(await run('stage 3 closed'),/closed/)
+ assert.match(await run('untrack 3'),/Removed/)
+})
+test('Phase 12 · private tracker respects the owner gate, literal commands and replay protection',async t=>{
+ const {run,sql,env}=await flow(t)
+ await run('save 1')
+ const saved=sql.prepare('SELECT * FROM opportunities').get()
+ assert.equal(await run('stage 1 closed',undefined,'outsider'),'')
+ assert.equal(await run('pipeline',undefined,'outsider'),'')
+ env.AI_ENABLED='no'
+ for(const text of ['stage the first one closed','untrack 1 and save 3','stage 1 offer?','stage 1 interview\nuntrack 1','stage 1 rejected','stage 0 saved','please untrack 1'])await run(text)
+ await chat10(run,'stage 1 interview')
+ await chat10(run,'untrack 1','quick')
+ assert.deepEqual(sql.prepare('SELECT * FROM opportunities').get(),saved)
+ const interactionId='3344556677889900'
+ await run('stage 1 interview',interactionId)
+ assert.equal(await run('untrack 1',interactionId),'')
+ assert.equal(sql.prepare('SELECT stage FROM opportunities').get().stage,'interview')
+})
+test('Phase 12 · paged board includes manual aliases and never resolves an old selection by mistake',async t=>{
+ const {sql,run}=await flow(t)
+ await run('save 1')
+ for(let i=0;i<11;i++)sql.prepare('INSERT INTO opportunities VALUES(?,?,?)').run('Org-'+i,'saved',now-i)
+ assert.match(await run('save 3'),/tracker full/)
+ await run('internships')
+ const first=await run('pipeline')
+ assert.match(first,/12\/12/);assert.match(first,/saved 12/);assert.match(first,/Next · pipeline 2/)
+ assert.match(await run('explain the first one'),/Which report/)
+ assert.match(await chat10(run,'meri applications'),/Application tracker/)
+ assert.match(await run('pipeline saved 2'),/Next · pipeline saved 3/)
+ assert.doesNotMatch(await run('pipeline 3'),/Next ·/)
+ assert.match(await run('pipeline 4'),/No entries/)
+})
+test('Phase 12 · dated leads suppress precise past deadlines, flag partial scans and preserve the monitor',async t=>{
+ const {sql,run,push}=await actionFixture(t)
+ await push(packet([{...fakeRow(9),deadline:stampUTC(now-day),title:'Past internship'},
+  {...fakeRow(10),deadline:stampUTC(now+day),title:'Future internship'}]))
+ sql.exec("UPDATE report_events SET partial=1 WHERE ref LIKE 'scan:%';INSERT INTO health VALUES ('week:start',8),('week:runs',1)")
+ const list=await run('internships')
+ assert.match(list,/partial scan/);assert.match(list,/Future internship/);assert.match(list,/Verify .* PKT/)
+ assert.doesNotMatch(list,/Past internship/)
+ sql.exec("UPDATE report_events SET stamp=0 WHERE ref LIKE 'scan:%'")
+ assert.match(await run('updates'),/scan stale or missing/)
+ assert.equal(sql.prepare("SELECT sum(at_ms) n FROM health WHERE kind LIKE 'week:%'").get().n,9)
+})
+test('Phase 12 · large pages remain readable and page two uses its own position map',async t=>{
+ const {run,push}=await flow(t)
+ const batch=Array.from({length:6},(_,i)=>({...fakeRow(i+10),title:'AI internship '+'x'.repeat(82),summary:'Python Git C++ SQL NumPy CSS '+'y'.repeat(125),location:'z'.repeat(35),deadline:'March '.repeat(8).trim(),thread:id(i+900).repeat(2)}))
+ assert.equal(await push(packet(batch)),204)
+ await run('remember skills python, git, c++, sql, numpy, css')
+ const list=await run('internships')
+ assert.match(list,/Next · internships 2/);assert.ok(list.length<=1900)
+ const second=await run('internships 2')
+ assert.ok(second.length<=1900)
+ const firstId=second.match(/1\. \*\*#(\d+)/)[1]
+ assert.match(await run('context'),new RegExp('1 → #'+firstId))
+})
+test('Phase 12 · morning and evening cards label internship signals without a separate message',async t=>{
+ const a=dmSetup(t)
+ assert.equal(await a.push(packet([{...fakeRow(1),ts:a.base-1000,title:'Python internship'}],{at:a.base})),204)
+ await a.run();await a.run();await a.run(9)
+ const dms=a.posted.filter(p=>p.url.endsWith('/'+a.dm+'/messages'))
+ assert.equal(dms.length,2)
+ for(const dm of dms)assert.match(dm.embeds[0].author.name,/Internship mention/)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM reminders').get().n,0)
+})
+test('Phase 12 · older tracked references resolve beyond the review limit without adding unrelated leads',async t=>{
+ const {run,push}=await actionFixture(t)
+ await run('save 1')
+ for(let page=0;page<5;page++){
+   const batch=Array.from({length:8},(_,i)=>({...fakeRow(10+page*8+i),ts:now,kind:'notice',title:'New item'}))
+   assert.equal(await push(packet(batch)),204)
+ }
+ await push(packet([{...fakeRow(60),ts:now,thread:fakeRow(1).thread,kind:'application',title:'Application received'}]))
+ assert.match(await run('updates'),/Reviewed 40 recent reports[\s\S]*Same thread as Report-1/)
+ assert.match(await run('pipeline'),/AI internship[\s\S]*Same thread · check details 43/)
+ assert.match(await run('internships'),/No results/)
+})
+test('Phase 12 · tracker renders without personal memory or a model and keeps a damaged profile out of the output',async t=>{
+ const {run,sql,env}=await flow(t)
+ env.AI_ENABLED='no'
+ await run('remember skills python')
+ sql.exec("UPDATE desk_preferences SET payload='damaged'")
+ assert.match(await run('internships'),/default ranking/)
+ await run('',undefined,undefined,'memory',[{name:'action',value:'off'}])
+ await run('save 1')
+ assert.match(await run('pipeline'),/#1 · AI internship/)
+ assert.match(await chat10(run,'internships','quick'),/New software internship/)
+ assert.equal(sql.prepare('SELECT count(*) n FROM asks').get().n,0)
+})

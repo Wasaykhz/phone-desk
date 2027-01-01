@@ -2,6 +2,13 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 12 · Internship and opportunity tracking
+
+- Added ranked internship and opportunity lists, an application update view and a paged tracker with stage filters and linked reminders.
+- Grouped retained messages by Gmail thread and labeled internship mentions in existing private briefing cards. The owner records actual application progress.
+- Reused the existing tracker, encrypted reports and optional preferences. No new database schema, model call, schedule, email permission or outreach.
+- Added [commands and examples](docs/commands.md#internships-and-applications) plus tests for ranking, expiry, privacy, thread matching and stage changes.
+
 ## Phase 11 · Deadline reminders and proactive follow-ups
 
 - Added explicit deadline offsets, PKT confirmation and snoozing with fresh delivery IDs.
