@@ -10,6 +10,20 @@
 
 [Command guide](docs/commands.md) · [Release history](CHANGELOG.md) · [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Security](SECURITY.md)
 
+## Why I built it
+
+During my first semester at university, I came close to missing assignment deadlines more than once. I wanted a way to catch an important update even if I missed the original notification.
+
+That’s why I built **Phone Desk**, my personal assistant. It checks in with me every morning and evening so I can keep up with coursework, upcoming deadlines, LinkedIn messages, and internship opportunities while there’s still time to act.
+
+**What did I miss, and what needs my attention today?** That’s the question I want Phone Desk to answer every time I pick up my phone.
+
+## What reaches my phone
+
+At **8 AM and 8 PM Pakistan time**, the assistant looks back 24 hours. It includes eligible read and unread mail, ranks up to six highlights for the DM, and links back to Gmail for verification. LinkedIn coverage depends on the notifications that reach Gmail. The assistant cannot see live LinkedIn account activity.
+
+An early version showed zero highlights while I still had unread emails. I changed the briefing to show inbox totals separately from the messages it could summarize. Now I can see when I need to check Gmail myself.
+
 ## Plan a day from a single question
 
 Ask **“Aaj kya karun?”** to review deadlines, pending reminders and current Google Tasks counts. Use **matches** for an opportunity shortlist, then **why the second one** to see the keywords behind a recommendation and open the original email. These requests run inside the Worker without a model call.
@@ -34,12 +48,6 @@ Replace 41 with your report number. These [commands](docs/commands.md#internship
 Use `/desk request:remind 41 2h before deadline` for a report with a complete date and a time in PKT or UTC. Check the converted time against Gmail. Use `/tasks` to find the reminder ID if you want to snooze it.
 
 A private briefing can include up to two [follow-up suggestions](reports/followups.mjs) for deadlines, recent reminders, requests or tracked applications. Use `/desk request:followups` to review them and `/desk request:followups off` to pause suggestions. These rules run locally. Only the owner can schedule a reminder, and no one else is contacted.
-
-## Why I built it
-
-I wanted one place to catch internship openings, course deadlines and messages that need a reply. An early version showed zero highlights even when messages were unread. The interface made two different counts look interchangeable. The current briefing separates inbox activity from the smaller set of messages it can safely summarize.
-
-At **8 AM and 8 PM Pakistan time**, the assistant looks back 24 hours. It includes eligible read and unread mail, ranks up to six highlights for the DM, and links back to Gmail for verification. LinkedIn coverage depends on the notifications that reach Gmail. The assistant cannot see live LinkedIn account activity.
 
 ## Try the demo
 
