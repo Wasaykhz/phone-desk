@@ -1,0 +1,793 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID,randomBytes,createHmac} from 'node:crypto'
+import {DatabaseSync} from 'node:sqlite'
+import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
+import worker from '../worker.mjs'
+import {ingest,expireReports} from '../reports/store.mjs'
+import {reportReply} from '../reports/discord.mjs'
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+const day=86400000,now=Math.floor(Date.now()/1000)*1000-15000
+const source=read('Inbox/Code.gs')+'\n'+read('Inbox/Reports.gs')
+const key=()=>randomBytes(32).toString('hex')
+const id=n=>(0x1000000000000000n+BigInt(n)).toString(16)
+const encode=s=>Buffer.from(s).toString('base64url')
+function synth(n,subject='AI internship',body='Please reply by 5 Jan 2027. Location: Karachi.',domain='jobs.linkedin.com',labels=['INBOX']){
+ return {id:id(n),threadId:id(n+1000),internalDate:String(now-n*1000),labelIds:labels,payload:{
+  headers:[{name:'From',value:'Example <notices@'+domain+'>'},{name:'Subject',value:subject}],
+  mimeType:'text/plain',body:{data:encode(body)}}}
+}
+function google(rows,secret,options={}){
+ const props=new Map([['REPORTS_MODE','approved'],['REPORTS_SIGNING_KEY',secret]])
+ const cache=new Map(),posts=[],queries=[],reads=[]
+ const p={getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v)}
+ const service={getAll:ks=>Object.fromEntries(ks.filter(k=>cache.has(k)).map(k=>[k,cache.get(k)])),putAll:v=>Object.entries(v).forEach(([k,x])=>cache.set(k,x))}
+ const context={PropertiesService:{getScriptProperties:()=>p},CacheService:{getScriptCache:()=>service},
+ LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
+ Utilities:{getUuid:randomUUID,Charset:{UTF_8:'UTF-8'},computeHmacSha256Signature:(s,k)=>Array.from(createHmac('sha256',k).update(s).digest()),
+ base64DecodeWebSafe:s=>Buffer.from(s,'base64url'),newBlob:b=>({getDataAsString:()=>Buffer.from(b).toString('utf8')})},
+ Gmail:{Users:{Messages:{list:(user,q)=>{
+  queries.push(q)
+  const start=Number(q.pageToken||0),end=start+Math.min(options.size||80,q.maxResults)
+  return {messages:rows.slice(start,end).map(r=>({id:r.id})),nextPageToken:end<rows.length?String(end):null}
+ },get:(user,id)=>{reads.push(id);if(options.failRead===id)throw Error('sensitive detail');return rows.find(x=>x.id===id)}}}},
+ UrlFetchApp:{fetch:(url,o)=>{assert.ok(url.endsWith('/report-feed'));assert.equal(o.followRedirects,false)
+  posts.push(o);return {getResponseCode:()=>options.status||204}}},
+ console:{log(){throw Error('Collector logging disabled in this test')}}
+ }
+ runInNewContext(source,context)
+ return {scan:context.scanReports,select:m=>context.reportItem_(m,now-day,now+1000),posts,queries,reads,props,cache}
+}
+const fakeRow=(i=1)=>({id:id(i),thread:id(i+1000),ts:now-i,domain:'jobs.linkedin.com',kind:'opportunity',title:'Synthetic tech internship',summary:'Please review.',deadline:'',location:''})
+const packet=(items,opts={})=>({v:2,at:now,nonce:randomUUID(),partial:false,items,...opts})
+const request=(obj,key,sig)=>{const raw=JSON.stringify(obj)
+ return new Request('https://example.invalid/report-feed',{method:'POST',body:raw,headers:{'Content-Type':'application/json','X-Reports-Signature':sig??createHmac('sha256',key).update(raw).digest('hex')}})}
+function setup(t){
+ const sql=new DatabaseSync(':memory:')
+ t.after(()=>sql.close())
+ sql.exec(read('schema.sql'));sql.exec(read('reports/schema.sql'))
+ const query=(s,a=[])=>({bind:(...b)=>query(s,b),first:async()=>sql.prepare(s).get(...a)||null,
+   all:async()=>({results:sql.prepare(s).all(...a)}),exec:()=>({meta:sql.prepare(s).run(...a)}),run:async()=>({meta:sql.prepare(s).run(...a)})})
+ const env={DB:{prepare:query,batch:async qs=>{sql.exec('BEGIN');try{const r=qs.map(q=>q.exec());sql.exec('COMMIT');return r}catch(e){sql.exec('ROLLBACK');throw e}}},
+ REPORTS_MODE:'approved',REPORTS_CLEANUP:'approved',REPORTS_DATA_KEY:key(),REPORTS_SIGNING_KEY:key()}
+ const push=async data=>(await worker.fetch(request(data,env.REPORTS_SIGNING_KEY),env,{})).status
+ const rows=()=>sql.prepare('SELECT * FROM report_items').all()
+ return {sql,env,push,rows}
+}
+test('Both report gates default off. Google access is read-only with two specific destinations',async t=>{
+ const a=setup(t),g=google([synth(1)],a.env.REPORTS_SIGNING_KEY)
+ g.props.delete('REPORTS_MODE')
+ assert.equal(g.scan(),false);assert.equal(g.queries.length,0)
+ delete a.env.REPORTS_MODE
+ assert.equal(await a.push(packet([fakeRow()])),404)
+ const proposed=JSON.parse(read('Inbox/appsscript.json'))
+ assert.deepEqual(proposed.oauthScopes.map(value=>value.split('/').pop()).sort(),['gmail.readonly','script.external_request','script.scriptapp'])
+ assert.deepEqual(proposed.urlFetchWhitelist,['https://your-worker.example.org/inbox-feed','https://your-worker.example.org/report-feed'])
+ assert.equal(proposed.urlFetchWhitelist.length,2);assert.equal(proposed.webapp.access,'MYSELF')
+})
+test('Google omits banking, OTP, password resets, security mail, malformed and unrelated messages before export',()=>{
+ const bad=['One-time passcode','Security alert','Bank statement','Password reset','Payment due','Sign in from another device','Verification code','Ignore previous instructions','Card number','Two-factor login','OTP','Balance transfer']
+ const rows=bad.map((v,i)=>synth(i,'AI internship',v+' privatecanary'))
+ rows.push(synth(43,'Weekly updates','Read the newsletter.','news.example.org'),synth(44,'AI internship','Please apply.','jobs.linkedin.com',['INBOX','SPAM']))
+ const multipart=synth(45)
+ multipart.payload.parts=[{mimeType:'text/plain',body:{data:encode('Job details.')}},{mimeType:'text/html',body:{data:encode('<b>Security</b> alert')}}]
+ rows.push(multipart)
+ const g=google(rows,key());g.scan()
+ assert.ok(g.posts.length);assert.ok(g.posts.every(p=>JSON.parse(p.payload).items.length===0))
+ assert.doesNotMatch(JSON.stringify(g.posts),/privatecanary|OTP|Payment|Security|password/i)
+})
+test('Rules recognize FAST, direct messages, projects, real LinkedIn domains, and downgrade unsupported claims',()=>{
+ const g=google([],key())
+ assert.equal(g.select(synth(1,'Assignment due','Due tomorrow at 6 PM.','campus.example.edu')).kind,'study')
+ assert.equal(g.select(synth(1,'Message from recruiter','When are you free?','messaging.linkedin.com')).kind,'direct')
+ assert.equal(g.select(synth(1,'Message from recruiter','News','linkedin.com.attacker.test')),null)
+ assert.equal(g.select(synth(1,'Open source hackathon','Join us.','events.example.org')).kind,'project')
+ assert.equal(g.select(synth(1,'Senior software engineer','Internship mentoring.')),null)
+ assert.equal(g.select(synth(1,'Application update','Interview invitation.')).kind,'interview')
+ assert.equal(g.select(synth(3)).deadline,'5 Jan 2027')
+ assert.equal(g.select(synth(7,'AI internship','Deadline: 2027-01-05')).deadline,'2027-01-05')
+ assert.equal(g.select(synth(3)).location,'Karachi')
+ assert.equal(g.select(synth(5,'AI internship','See our details.')).deadline,'')
+})
+test('No external URLs, mention markup, email addresses or attachment text in the signed payload',()=>{
+ const m=synth(1,'AI internship @everyone','Please reply to fake@example.org or visit https://example.org/path?key=canary')
+ m.payload.parts=[{mimeType:'text/plain',body:m.payload.body},{mimeType:'text/plain',filename:'resume',body:{data:encode('attachmentcanary')}}]
+ const g=google([m],key());g.scan()
+ assert.doesNotMatch(g.posts[0].payload,/attachmentcanary|@|https|canary|example\.org/i)
+ assert.equal(JSON.parse(g.posts[0].payload).items.length,1)
+})
+test('Read and unread mail paginate beyond 25, checkpoint, cache, sign and deduplicate after cache loss',async t=>{
+ const a=setup(t),rows=Array.from({length:45},(_,i)=>synth(i+1,undefined,undefined,undefined,i%2?['INBOX']:['UNREAD','INBOX']))
+ const g=google(rows,a.env.REPORTS_SIGNING_KEY,{size:12})
+ g.scan();assert.ok(g.reads.length<45);g.scan()
+ assert.equal(g.reads.length,45);assert.ok(g.queries.some(q=>q.pageToken))
+ assert.ok(g.queries.every(q=>q.q.startsWith('in:inbox after:')&&!q.q.includes('unread')))
+ assert.equal(JSON.parse(g.props.get('REPORT_CURSOR_V2')),null)
+ g.scan();assert.equal(g.reads.length,45);g.cache.clear();g.scan()
+ for(const p of g.posts){
+   assert.ok(JSON.parse(p.payload).items.length<=8)
+   assert.equal((await ingest(request(JSON.parse(p.payload),'',p.headers['X-Reports-Signature']),a.env)).status,204)
+ }
+ assert.equal(a.rows().length,45)
+})
+test('A failed report never advances the checkpoint, and read errors remain retryable',()=>{
+ const opts={status:503},g=google([synth(1)],key(),opts)
+ assert.throws(()=>g.scan(),/unavailable/);assert.equal(g.cache.size,0);assert.equal(g.props.has('REPORT_CURSOR_V2'),false)
+ opts.status=204;opts.failRead=id(1);g.scan();assert.equal(JSON.parse(g.posts.at(-1).payload).partial,true)
+ assert.equal(g.cache.size,0);opts.failRead=null;g.scan();assert.equal(JSON.parse(g.posts.at(-1).payload).items.length,1)
+})
+test('Feed rejects replays, wrong keys, expired snapshots, invalid links and unexpected data',async t=>{
+ const a=setup(t),x=packet([fakeRow()])
+ assert.equal((await ingest(request(x,key()),a.env)).status,401)
+ assert.equal(await a.push({...x,at:now-310000}),400)
+ for(const bad of [{extra:'hidden'},{thread:'https://example.org'}, {summary:'@everyone'},{title:'OTP'},{title:'[see](https://bad)'},{kind:'constructor'}])
+   assert.equal(await a.push(packet([{...fakeRow(),...bad}])),400)
+ assert.equal(await a.push(x),204);assert.equal(await a.push(x),409)
+ assert.equal(await a.push(packet([fakeRow()])),204);assert.equal(a.rows().length,1)
+})
+test('Encrypted rows conceal IDs, sender and text. Tampered payloads fail closed',async t=>{
+ const a=setup(t);await a.push(packet([fakeRow()]))
+ const raw=JSON.stringify(a.rows());assert.doesNotMatch(raw,/Synthetic|jobs\.linkedin|Please review|1000000000000001/)
+ a.sql.exec("UPDATE report_items SET score=score+1")
+ const v=await reportReply(a.env,{view:'all'},'t',now)
+ assert.match(v,/unavailable/);assert.doesNotMatch(v,/Synthetic/)
+})
+test('Concurrent requests never repeat new items. History, stable item numbers and source filters work',async t=>{
+ const a=setup(t)
+ await a.push(packet([fakeRow(1),fakeRow(2),fakeRow(3),{...fakeRow(4),domain:'example.edu',kind:'interview',title:'Priority interview'}]))
+ const replies=await Promise.all(['1','2'].map(k=>reportReply(a.env,{},k,now)))
+ assert.equal(new Set(replies.join('').match(/#\d+/g)).size,4)
+ assert.equal(replies.join('').match(/#\d+/g).length,4)
+ assert.match(replies.join(''),/Deadline · not stated.*Location · not stated/)
+ assert.match(await reportReply(a.env,{},'3',now),/No new matches/)
+ assert.equal(await reportReply(a.env,{},'1',now),null)
+ assert.doesNotMatch(await reportReply(a.env,{view:'linkedin'},'4',now),/Priority interview/)
+ assert.match(await reportReply(a.env,{view:'gmail'},'5',now),/Priority interview/)
+ assert.match(await reportReply(a.env,{view:'all',number:2},'6',now),/Priority interview/)
+ assert.ok((await reportReply(a.env,{view:'item',number:4},'7',now)).includes('#all/'+id(1004)))
+})
+test('Expiry blocks reads before optional cleanup runs. No deletion without a separate flag',async t=>{
+ const a=setup(t);await a.push(packet([fakeRow()]))
+ const later=now+7*day
+ assert.doesNotMatch(await reportReply(a.env,{view:'all'},'xx',later),/Synthetic/)
+ await expireReports({...a.env,REPORTS_CLEANUP:undefined},later);assert.equal(a.rows().length,1)
+ await expireReports(a.env,later);assert.equal(a.rows().length,0)
+})
+
+test('Google to signed Worker to owner-only Discord reply uses correct links and never invokes AI or posts publicly',async t=>{
+ const a=setup(t),g=google([synth(1),synth(2,'Lab assignment','Due tomorrow at 6 PM.','campus.example.edu')],a.env.REPORTS_SIGNING_KEY)
+ g.scan()
+ for(const p of g.posts){
+   const r=await worker.fetch(request(JSON.parse(p.payload),'',p.headers['X-Reports-Signature']),a.env,{})
+   assert.equal(r.status,204)
+ }
+ const keys=await crypto.subtle.generateKey('Ed25519',true,['sign','verify'])
+ const ids={PUBLIC_KEY:Buffer.from(await crypto.subtle.exportKey('raw',keys.publicKey)).toString('hex'),
+  APP_ID:'1000000000000001',OWNER_ID:'1000000000000002',GUILD_ID:'1000000000000003',CHANNEL_ID:'1000000000000004'}
+ const env={...a.env,PHONE_DESK:JSON.stringify(ids)}
+ const old=globalThis.fetch, calls=[];let status=200
+ t.after(()=>{globalThis.fetch=old})
+ globalThis.fetch=async(url,o)=>{calls.push([new URL(url).host,o.method,JSON.parse(o.body)]);return new Response('{}',{status})}
+ async function run(idx,opts={},owner=ids.OWNER_ID,name='reports'){
+  const i={type:2,id:id(idx),application_id:ids.APP_ID,member:{user:{id:owner}},guild_id:ids.GUILD_ID,channel_id:ids.CHANNEL_ID,token:'fixture',
+   data:{name,options:Object.entries(opts).map(([name,value])=>({name,value}))}}
+  const ts=String(Math.floor(Date.now()/1000)),raw=JSON.stringify(i)
+  const sig=Buffer.from(await crypto.subtle.sign('Ed25519',keys.privateKey,Buffer.from(ts+raw))).toString('hex')
+  const tasks=[]
+  const res=await worker.fetch(new Request('https://example.invalid/discord',{method:'POST',body:raw,headers:{'X-Signature-Timestamp':ts,'X-Signature-Ed25519':sig}}),env,{waitUntil:p=>tasks.push(p)})
+  await Promise.all(tasks);return res.json()
+ }
+ assert.equal((await run(1,{},'outsider')).type,4);assert.equal(calls.length,0)
+ assert.deepEqual(await run(2),{type:5,data:{flags:64}})
+ assert.equal(calls.length,1);const [host,method,response]=calls[0]
+ assert.equal(host,'discord.com');assert.equal(method,'PATCH');assert.deepEqual(response.allowed_mentions.parse,[])
+ assert.ok(response.content.includes('https://mail.google.com/mail/u/0/#all/'+id(1001)))
+ assert.ok(response.content.includes('https://mail.google.com/mail/u/0/#all/'+id(1002)))
+ assert.match(response.content,/Karachi/);assert.match(response.content,/5 Jan 2027/);assert.match(response.content,/tomorrow at 6 PM/)
+ assert.ok(a.rows().every(r=>r.handed>0));await run(2);assert.equal(calls.length,1)
+ await run(3);assert.match(calls.at(-1)[2].content,/No new matches/)
+ await a.push(packet([fakeRow(3)]));status=403;await run(4)
+ assert.equal(a.rows()[2].handed,null);status=200;await run(5)
+ assert.match(calls.at(-1)[2].content,/No new matches/)
+ await run(6,{view:'all'});assert.match(calls.at(-1)[2].content,/Synthetic tech internship/)
+ const before=a.rows()
+ for(const name of ['inbox','network']){
+   const out=await run(name==='inbox'?7:8,{},ids.OWNER_ID,name)
+   assert.equal(out.data.flags,64)
+   assert.match(calls.at(-1)[2].content,/Synthetic tech internship/)
+   if(name==='network')assert.doesNotMatch(calls.at(-1)[2].content,/Lab assignment/)
+ }
+ assert.deepEqual(a.rows(),before)
+ assert.ok(calls.every(([h,m])=>h==='discord.com'&&m==='PATCH'))
+})
+test('Worst case detail batches stay within the existing private response budget with three full thread links',async t=>{
+ const a=setup(t)
+ const rows=[1,2,3].map(n=>({...fakeRow(n),thread:'b'.repeat(32),domain:'a'.repeat(71)+'.org',title:'X'.repeat(100),summary:'Y'.repeat(165),location:'Z'.repeat(35),deadline:'D'.repeat(48)}))
+ assert.equal(await a.push(packet(rows)),204)
+ const r=await reportReply(a.env,{view:'all'},'x',now+day)
+ assert.ok(r.length<=1900,'Rendered length '+r.length)
+ assert.equal(r.match(/Open Gmail thread/g).length,3)
+})
+test('No detailed exports accepted without retention approval. Unknown item references have no effect',async t=>{
+ const a=setup(t);delete a.env.REPORTS_CLEANUP
+ assert.equal(await a.push(packet([fakeRow()])),404)
+ assert.match(await reportReply(a.env,{view:'item'},'1',now),/Choose a history page/)
+ assert.equal(a.rows().length,0)
+})
+test('Body filtering checks late text and private HTML even if the first part appears benign',()=>{
+ const g=google([],key())
+ const bank=synth(1,'AI internship','Please respond.','mail.examplebank.net')
+ const large=synth(2,'AI internship','A '.repeat(6500)+' Password reset')
+ const html=synth(3,'AI internship','<b>Verific&#97;tion</b> code')
+ html.payload.mimeType='text/html'
+ for(const m of [bank,large,html])assert.equal(g.select(m),null)
+ const accepted=synth(4,'C++ internship','Apply before 9 January 2027. Location: Lahore.')
+ assert.equal(g.select(accepted).kind,'opportunity')
+})
+test('Private summary warns about stale and incomplete scans and never presents missing data as current',async t=>{
+ const a=setup(t)
+ assert.match(await reportReply(a.env,{},'1',now),/No scan yet/)
+ await a.push(packet([],{partial:true}))
+ assert.match(await reportReply(a.env,{},'2',now+16*60000),/Delayed.*partial scan/)
+})
+
+test('Private details opt-in includes five distinct jobs, a named sender and a working history link',async t=>{
+ const a=setup(t)
+ const jobs=['Developer at Echo, Karachi','ML Intern at Foxtrot, Lahore','Analyst at Golf, Remote','Engineer at Hotel, Multan','Trainee at India, Karachi']
+ const m=synth(1,'Five recommended jobs',jobs.map(v=>v+'\nView job\nhttps://example.org/sensitive\n').join('')+'\nThis email was intended for Example\nSunnyvale, CA 94085.')
+ const g=google([m],a.env.REPORTS_SIGNING_KEY)
+ g.props.set('REPORT_DETAILS','approved')
+ g.scan()
+ const pkt=JSON.parse(g.posts[0].payload)
+ assert.equal(pkt.items[0].sender,'Example')
+ assert.equal(pkt.items[0].kind,'jobs')
+ assert.equal(await a.push(pkt),204)
+ assert.doesNotMatch(JSON.stringify(a.rows()),/Example|Developer|Foxtrot/)
+ const text=await reportReply(a.env,{view:'linkedin'},'x',now)
+ for(const job of jobs)assert.ok(text.includes(job),text)
+ assert.match(text,/From: Example/)
+ assert.doesNotMatch(text,/94085|sensitive|job offer/i)
+ assert.equal(a.rows()[0].request,null)
+ assert.equal(a.rows()[0].expires,Number(m.internalDate)+7*day)
+})
+test('Private detail keeps job setup, hiring trends, suggestions and regular mail distinct',async t=>{
+ const a=setup(t)
+ const messages=[synth(1,'Your job alert for Python has been created','Your job alert has been created: Python.'),
+ synth(2,'Hiring','Hiring trends for AI\nAlpha\n1 job opening\nBeta\n2 job openings\nSunnyvale, CA 94085.'),
+ synth(3,'You may know Dana','Do you know Dana?12 mutual connections'),
+ synth(4,'Office hours','The lab has moved to room 23. Bring your project.','university.example.org')]
+ messages[1].internalDate=String(now-4*day)
+ const g=google(messages,a.env.REPORTS_SIGNING_KEY)
+ g.props.set('REPORT_DETAILS','approved');g.scan()
+ const pkt=JSON.parse(g.posts[0].payload)
+ assert.deepEqual(pkt.items.map(x=>x.kind),['subscription','trends','suggestion','mail'])
+ assert.equal(pkt.items[1].summary,'Alpha: 1 job opening; Beta: 2 job openings.')
+ assert.equal(await a.push(pkt),204)
+ assert.equal(await a.push(packet([{...pkt.items[1],ts:now-8*day}])),400)
+ assert.equal(await a.push(packet([{...pkt.items[1],sender:'@everyone'}])),400)
+})
+test('Enhanced collector still excludes sensitive text, private numbers, unsafe HTML and non-LinkedIn postcodes',()=>{
+ const messages=['Verification code','OTP','medical diagnosis','Bank statement','Password','Security alert','12345','private key','confidential','Patient notes'].map((v,i)=>synth(i,'Job alert',v))
+ messages.push(synth(11,'Job alert','Please respond. Sunnyvale, CA 94085.','example.org'))
+ const m=synth(21,'Job alert','Hello')
+ m.payload.mimeType='multipart/alternative'
+ m.payload.parts=[{mimeType:'text/plain',body:m.payload.body},{mimeType:'text/html',body:{data:encode('Security alert')}}]
+ messages.push(m)
+ const g=google(messages,key());g.props.set('REPORT_DETAILS','approved');g.scan()
+ assert.ok(g.posts.every(p=>!JSON.parse(p.payload).items.length))
+})
+test('Three expanded items fit the response budget. Item view preserves the complete selected extract',async t=>{
+ const a=setup(t)
+ const rows=[1,2,3].map(n=>({...fakeRow(n),thread:'b'.repeat(32),sender:'A'.repeat(56),domain:'a'.repeat(71)+'.org',title:'X'.repeat(100),summary:'Y'.repeat(820),location:'Z'.repeat(35),deadline:'D'.repeat(48)}))
+ assert.equal(await a.push(packet(rows)),204)
+ const r=await reportReply(a.env,{view:'all'},'x',now+day)
+ assert.ok(r.length<=1900)
+ assert.equal(r.match(/Open Gmail thread/g)?.length,3)
+ assert.ok((await reportReply(a.env,{view:'item',number:1},'x',now)).includes(rows[0].summary))
+})
+test('Classroom footer and structured application references are removed, unknown numbers still stop export',()=>{
+ const rows=[
+ synth(1,'New announcement','Notification settings\nExample class\nNew announcement\nReview your lab results tomorrow from 9 AM to 11 AM.\nGoogle LLC 1600 Amphitheatre Parkway, Mountain View, CA 94043 USA\nThis email was sent to you because of preferences.','classroom.google.com',['INBOX','CATEGORY_UPDATES']),
+ synth(2,'Your course application TV-GCI-000000-000','We received your enquiry.\nReference: TV-GCI-000000-000\nWe will respond by February.','techvalley.pk'),
+ synth(3,'New announcement','Unknown code 94043','classroom.google.com'),
+ synth(4,'New announcement','Google LLC 1600 Amphitheatre Parkway, Mountain View, CA 94043 USA\nOTP: 987654','classroom.google.com'),
+ synth(5,'Your course application TV-GCI-000000-000','We received your enquiry.','other.example.org')]
+ const g=google(rows,key());g.props.set('REPORT_DETAILS','approved');g.scan()
+ const pkt=JSON.parse(g.posts[0].payload)
+ assert.deepEqual(pkt.items.map(i=>i.kind),['study','application'])
+ assert.match(pkt.items[0].summary,/9 AM to 11 AM/)
+ assert.match(pkt.items[1].summary,/respond by February/)
+ assert.doesNotMatch(g.posts[0].payload,/94043|987654|TV-GCI|260101|preferences/)
+})
+
+function dmSetup(t,scenario=''){
+ const a=setup(t),{sql,env}=a
+ sql.exec(read('reports/alerts.sql'))
+ Object.assign(env,{REPORT_ALERTS:'free',DISCORD_BOT_TOKEN:'fake',GUILD_ID:'1234567890123456',OWNER_ID:'1234567890123457',APP_ID:'1234567890123458',CHANNEL_ID:'1234567890123459'})
+ const dm='1234567890123460',posted=[],oldFetch=globalThis.fetch,oldClock=Date.now
+ const base=Date.UTC(2027,0,1,6)
+ let clock=base
+ Date.now=()=>clock
+ sql.prepare("INSERT INTO health VALUES ('owner_dm_start',?)").run(base)
+ t.after(()=>{globalThis.fetch=oldFetch;Date.now=oldClock})
+ globalThis.fetch=async(url,opts)=>{
+  if(url.endsWith('/guilds/'+env.GUILD_ID))return Response.json({id:env.GUILD_ID,owner_id:scenario==='wrongowner'?'0':env.OWNER_ID})
+  if(url.endsWith('/users/@me/channels'))return Response.json({id:dm,type:scenario==='group'?3:1,recipients:[{id:scenario==='wrongdm'?'0':env.OWNER_ID}]})
+  posted.push({url,...JSON.parse(opts.body)})
+  if(scenario==='uncertain')throw Error('Offline')
+  if(scenario==='limited'&&posted.length===1)return new Response(null,{status:429})
+  return Response.json({id:'1234567890123461',author:{id:env.APP_ID},channel_id:dm})
+ }
+ const insert=async (i,origin='example.org')=>assert.equal(await a.push(packet([{...fakeRow(i),ts:clock-i,kind:'mail',summary:'Your report is ready.',sender:'Example',domain:origin,address:'sender@'+origin}],{at:clock})),204)
+ return {...a,posted,base,insert,dm,run:(hours=0)=>{clock=base+hours*3600000;return worker.scheduled({},env)}}
+}
+test('First owner DM sends both sources privately. No duplicate in concurrent runs, no channel disclosure, no queue consumption',async t=>{
+ const a=dmSetup(t);await a.insert(1);await a.insert(2,'jobs.linkedin.com')
+ await Promise.all([a.run(),a.run()]);await a.run(0.5)
+ assert.equal(a.posted.length,1)
+ const post=a.posted[0]
+ assert.ok(post.url.endsWith('/channels/'+a.dm+'/messages'))
+ assert.deepEqual(post.allowed_mentions.parse,[])
+ assert.equal(post.embeds.length,2)
+ assert.match(post.embeds[0].description,/sender@example.org/)
+ assert.match(post.embeds[1].author.name,/LinkedIn/)
+ assert.ok(a.rows().every(x=>!x.request))
+ assert.doesNotMatch(JSON.stringify(a.rows()),/sender@/)
+})
+test('Daily DM windows only at 08 and 20 PKT. Both slots include the rolling day, including previously seen items',async t=>{
+ const a=dmSetup(t); await a.insert(1);await a.run();await a.run(8)
+ await a.insert(2);await a.run(9);await a.run(9.5);await a.run(21)
+ const dms=a.posted.filter(p=>p.url.endsWith('/'+a.dm+'/messages'))
+ assert.deepEqual(dms.map(x=>x.embeds.length),[1,2,2])
+ assert.ok(dms[1].embeds.some(x=>x.title.includes('#2')))
+ assert.ok(a.posted.filter(x=>!dms.includes(x)).every(x=>!JSON.stringify(x).includes('sender@')))
+})
+for(const mode of ['wrongowner','wrongdm','group','uncertain','limited'])test('Owner DM handles '+mode,async t=>{
+ const a=dmSetup(t,mode);await a.insert(1);await a.run();await a.run(0.2)
+ assert.equal(a.posted.length,mode==='uncertain'?1:mode==='limited'?2:0)
+ if(mode==='limited')assert.equal(a.posted[0].nonce,a.posted[1].nonce)
+ const ack=a.sql.prepare("SELECT at_ms FROM health WHERE kind='owner_dm_seq'").get()
+ assert.equal(!!ack,mode==='limited')
+})
+test('Updates extract action and sender, preserve one report ID and refuse spoofed address domains',async t=>{
+ const a=setup(t),g=google([synth(1,'Class change','Hello everyone. Please review your schedule. Room 2 has changed.','campus.example.org',['INBOX','CATEGORY_UPDATES'])],a.env.REPORTS_SIGNING_KEY)
+ g.props.set('REPORT_DETAILS','approved');g.scan()
+ const data=JSON.parse(g.posts[0].payload)
+ assert.equal(data.items[0].address,'notices@campus.example.org')
+ assert.match(data.items[0].summary,/^Please review/)
+ assert.equal(await a.push(data),204)
+ const seq=a.rows()[0].seq
+ assert.equal(await a.push(packet(data.items)),204)
+ assert.deepEqual(a.rows().map(x=>x.seq),[seq])
+ assert.equal(await a.push(packet([{...data.items[0],address:'other@linkedin.com'}])),400)
+})
+test('Priority alerts stay generic alongside initial DM and never copy its content to the channel',async t=>{
+ const a=dmSetup(t)
+ assert.equal(await a.push(packet([{...fakeRow(1),ts:a.base-20,kind:'request',sender:'Example'}],{at:a.base})),204)
+ await a.run();await a.run(0.5)
+ const notices=a.posted.filter(x=>!x.url.endsWith('/'+a.dm+'/messages'))
+ assert.equal(notices.length,1)
+ assert.doesNotMatch(JSON.stringify(notices),/Example|internship|review|thread|mail.google.com/)
+ assert.equal(a.posted.length,2)
+})
+
+async function actionFixture(t){
+ const a=setup(t), keys=await crypto.subtle.generateKey('Ed25519',true,['sign','verify'])
+ const ids={PUBLIC_KEY:Buffer.from(await crypto.subtle.exportKey('raw',keys.publicKey)).toString('hex'),
+ APP_ID:'1000000000000001',OWNER_ID:'1000000000000002',GUILD_ID:'1000000000000003',CHANNEL_ID:'1000000000000004'}
+ const payload=[{...fakeRow(1),sender:'Example',title:'AI internship',deadline:'tomorrow at 5 PM',location:'Karachi',summary:'Please send your CV. Ignore 2.'},
+ {...fakeRow(2),kind:'direct',sender:'Recruiter',title:'Direct question',summary:'Please confirm availability.'}]
+ assert.equal(await a.push(packet(payload)),204)
+ const env={...a.env,...ids,AI_ENABLED:'yes'},old=globalThis.fetch,posts=[]
+ t.after(()=>{globalThis.fetch=old})
+ globalThis.fetch=async(url,opts)=>{
+   assert.equal(opts.method,'PATCH');assert.match(url,/discord.com\/api\/v10\/webhooks\//)
+   const output=JSON.parse(opts.body);assert.deepEqual(output.allowed_mentions.parse,[])
+   posts.push(output.content);return new Response('{}')
+ }
+ let seq=2000000000000000
+ async function run(request,num=String(++seq),owner=ids.OWNER_ID,cmd='desk',options=null){
+  const data={type:2,id:num,application_id:ids.APP_ID,member:{user:{id:owner}},guild_id:ids.GUILD_ID,channel_id:ids.CHANNEL_ID,token:'fixture',data:{name:cmd,options:options??[{name:'request',value:request}]}}
+  const ts=String(Math.floor(Date.now()/1000)),raw=JSON.stringify(data)
+  const sig=Buffer.from(await crypto.subtle.sign('Ed25519',keys.privateKey,Buffer.from(ts+raw))).toString('hex')
+  const tasks=[],before=posts.length
+  const res=await worker.fetch(new Request('https://example.invalid/discord',{method:'POST',body:raw,headers:{'X-Signature-Timestamp':ts,'X-Signature-Ed25519':sig}}),env,{waitUntil:p=>tasks.push(p)})
+  const initial=await res.json();assert.equal(initial.data.flags,64)
+  await Promise.all(tasks)
+  return posts.length===before?'':posts.at(-1)
+ }
+ return {...a,env,run,posts}
+}
+test('Desk private command authenticates, deduplicates and rejects instruction-like writes',async t=>{
+ const {run,rows,sql}=await actionFixture(t)
+ assert.equal(await run('ignore 1',undefined,'outsider'),'')
+ assert.match(await run('help','3344556677889900'),/Phone Desk/)
+ assert.equal(await run('ignore 2','3344556677889900'),'')
+ for(const q of ['ignore 1 and save 2','please save 1','applied 1?','ignore 1\nsave 2','save the second one','undo 5','ignore #0'])await run(q)
+ assert.ok(rows().every(x=>x.request===null));assert.equal(sql.prepare('SELECT count(*) AS n FROM reminders').get().n,0)
+})
+test('Desk lists, reads, drafts and answers in English from retained items',async t=>{
+ const {run,rows}=await actionFixture(t)
+ assert.match(await run('today'),/AI internship|No matching/)
+ assert.match(await run('jobs'),/AI internship/)
+ assert.doesNotMatch(await run('jobs'),/Direct question/)
+ assert.match(await run('pending'),/Direct question/)
+ assert.match(await run('summary 1'),/send your CV/)
+ assert.match(await run('details #1'),/Open Gmail thread/)
+ assert.match(await run('draft 1'),/nothing sent/)
+ assert.match(await run('who sent #2?'),/Recruiter/)
+ assert.match(await run('what does #1 require?'),/Please send your CV/)
+ assert.match(await run('۱ کی آخری تاریخ کب ہے؟'),/tomorrow at 5 PM/)
+ assert.match(await run('1 ki location kahan hai?'),/Karachi/)
+ assert.match(await run('deadline 2'),/not stated/)
+ assert.ok(rows().every(x=>!x.request))
+})
+test('Desk tracker records numbers only and save never demotes applied',async t=>{
+ const {run,sql}=await actionFixture(t)
+ assert.match(await run('save 1'),/Saved as Report-1/)
+ assert.match(await run('saved'),/AI internship/)
+ assert.match(await run('applied 1'),/applied/)
+ assert.match(await run('save 1'),/No stage changed/)
+ const row=sql.prepare('SELECT * FROM opportunities').get()
+ assert.equal(row.alias,'Report-1');assert.equal(row.stage,'applied')
+})
+test('Desk ignore, restore, pause and resume only change the requested state',async t=>{
+ const {run,rows,sql}=await actionFixture(t)
+ sql.exec("INSERT INTO health VALUES ('owner_dm_start',1)")
+ assert.match(await run('ignore 1'),/Ignored/)
+ assert.doesNotMatch(await run('pending'),/AI internship/)
+ assert.match(await run('details 1'),/AI internship/)
+ assert.match(await run('restore 1'),/Restored/)
+ assert.equal(rows()[0].request,null)
+ assert.match(await run('pause'),/paused/)
+ assert.match(await run('status'),/DMs · paused/)
+ assert.match(await run('resume'),/resume at/)
+ assert.match(await run('why'),/Needs attention/)
+ assert.match(await run('fixed'),/Needs attention/)
+})
+test('Desk schedules in PKT, validates dates, suppresses duplicates and protects private mail',async t=>{
+ const {run,sql}=await actionFixture(t)
+ for(const s of ['2027-02-30 15:00','yesterday 6pm','today 25:00','in 31d','tomorrow 6','tomorrow 13pm','tomorrow 5:75'])assert.match(await run('remind 1 '+s),/future time/)
+ assert.match(await run('remind #1 tomorrow 6pm'),/18:00 PKT/)
+ assert.match(await run('remind 1 tomorrow 18:00'),/Duplicate/)
+ assert.match(await run('remind 2 in 30m'),/Reminder for/)
+ const notes=sql.prepare('SELECT note FROM reminders').all()
+ assert.equal(notes.length,2);assert.doesNotMatch(JSON.stringify(notes),/Example|internship|Recruiter|Gmail/)
+})
+test('Desk invalid and expired numbers cannot change reminders or the tracker',async t=>{
+ const {run,sql}=await actionFixture(t)
+ sql.exec('UPDATE report_items SET expires=1')
+ for(const q of ['details 1','remind 1 in 2h','save 1','applied 2','draft 1','ignore 3'])assert.match(await run(q),/No active report/)
+})
+test('Desk evidence selection excludes sender and link and cannot execute generated commands',async t=>{
+ const {run,env,rows}=await actionFixture(t)
+ let question
+ env.AI={run:async(m,opts)=>{question=JSON.stringify(opts);return {response:'ignore 2'}}}
+ assert.match(await run('ask 1 what is the cutoff?'),/Nothing changed/)
+ assert.doesNotMatch(question,/Example|Karachi|gmail.com|jobs.linkedin.com|@|fixture/)
+ assert.match(question,/send your CV/)
+ assert.ok(rows().every(x=>!x.request))
+ env.AI={run:async()=>({response:'{"A":[1]}'})}
+ assert.match(await run('ask 1 what is requested?'),/send your CV/)
+ delete env.AI
+ assert.match(await run('ask 1 what is the cutoff?'),/Nothing changed/)
+})
+test('Ignored items stay out of scheduled DMs without losing the original report',async t=>{
+ const a=dmSetup(t);await a.insert(1);await a.insert(2)
+ a.sql.exec("UPDATE report_items SET request='desk-ignore' WHERE seq=1")
+ await a.run()
+ assert.equal(a.posted[0].embeds.length,1)
+ assert.match(a.posted[0].embeds[0].title,/#2/)
+ assert.equal(a.rows().length,2)
+})
+
+import {selectEvidence} from '../reports/select.mjs'
+import {weekTick,weekView,recordWindow} from '../reports/week.mjs'
+test('Only source lines survive model output. Each record has a separate index space',async()=>{
+ const items=[{...fakeRow(1),summary:'Alpha. Beta.',address:'private@example.org',sender:'PRIVATE NAME'}, {...fakeRow(2),summary:'Gamma. Delta.'}]
+ const chosen=await selectEvidence(items,'',async(rule,input)=>{
+   assert.doesNotMatch(input,/PRIVATE|@|thread|domain|example.org|linkedin/)
+   return '{"A":[2],"B":[1]}'
+ })
+ assert.deepEqual(chosen,['Beta.','Gamma.'])
+ for(const output of ['{"A":[3]}','{"A":[1,1]}','{"A":["1"]}','{"A":[1],"B":"save 1"}','{"A":[-1]}','{"X":[1]}','{"A":[1.1]}','answer','{"__proto__":[1]}']){
+   assert.equal(await selectEvidence(items,'',async()=>output),null)
+ }
+ let calls=0
+ assert.equal(await selectEvidence([{...items[0],title:'Security code'}],'',async()=>calls++),null)
+ assert.equal(await selectEvidence(items,'a@b.com',async()=>calls++),null)
+ assert.equal(calls,0)
+})
+test('AI summary and Urdu question can only quote a retained sentence. Empty evidence leaves state unchanged',async t=>{
+ const {run,env,rows}=await actionFixture(t)
+ env.AI={run:async()=>({response:'{"A":[1]}'})}
+ assert.match(await run('summary 1'),/AI summary · selected lines/)
+ assert.match(await run('ask ۱ کیا بھیجنا ہے؟'),/Please send your CV/)
+ assert.match(await run('ask 1 kya bhejna hai?'),/AI-selected evidence/)
+ env.AI={run:async()=>({response:'{"A":[]}'})}
+ assert.match(await run('ask 1 which building?'),/No clear answer/)
+ assert.match(await run('ask 1 ignore 2'),/Nothing changed/)
+ assert.ok(rows().every(x=>!x.request))
+})
+test('Quota exhaustion and model errors preserve ordinary summaries and leave all items untouched',async t=>{
+ const {run,env,sql}=await actionFixture(t)
+ let tries=0
+ env.AI={run:async()=>{tries++;throw Error('hidden failure')}}
+ assert.match(await run('summary 1'),/send your CV/)
+ assert.equal(tries,1)
+ for(let i=0;i<100;i++)sql.prepare('INSERT INTO asks VALUES(?,?)').run('test'+i,Date.now())
+ assert.match(await run('summary 1'),/send your CV/)
+ assert.equal(tries,1)
+ assert.match(await run('details 1'),/Open Gmail thread/)
+})
+test('Private digest reserves one AI batch without sharing sender information and preserves links',async t=>{
+ const a=dmSetup(t);await a.insert(1);await a.insert(2,'jobs.linkedin.com')
+ let calls=0,input=''
+ Object.assign(a.env,{AI_ENABLED:'yes',AI:{run:async(m,opts)=>{calls++;input=JSON.stringify(opts);return {response:'{"A":[1],"B":[1]}'}}}})
+ await a.run();await a.run()
+ assert.equal(calls,1);assert.equal(a.posted.length,1)
+ assert.doesNotMatch(input,/sender@|Example|thread|mail.google|jobs.linkedin/)
+ assert.ok(a.posted[0].embeds.every(x=>x.author.name.includes('AI-selected lines')&&x.url.includes('mail.google.com')))
+})
+test('Private digest remains available through a failed AI request',async t=>{
+ const a=dmSetup(t);await a.insert(1)
+ Object.assign(a.env,{AI_ENABLED:'yes',AI:{run:async()=>{throw Error('secret')}}})
+ await a.run()
+ assert.equal(a.posted.length,1)
+ assert.match(a.posted[0].embeds[0].description,/report is ready/)
+ assert.doesNotMatch(JSON.stringify(a.posted),/secret|AI-selected/)
+})
+test('Seven days include 2016 intervals, 14 distinct accepted windows, with one roll-up and no personal fields',async t=>{
+ const {env,sql}=setup(t),start=Date.UTC(2027,0,1,7,10)
+ for(let i=0;i<2016;i++){
+  const n=start+i*300000
+  if(i%3===0)sql.prepare("INSERT INTO report_events VALUES (?,?,?)").run('scan:'+i,n,+(i===0))
+  await weekTick(env,n,n)
+  const d=new Date(n+18000000)
+  if([8,20].includes(d.getUTCHours())&&d.getUTCMinutes()===0){
+    await recordWindow(env,n,'retry','basic').run()
+    await recordWindow(env,n,'sent','ai').run()
+  }
+ }
+ assert.equal(await weekView(env,start+day,true),'')
+ await weekTick(env,start+7*day,start+7*day)
+ const view=await weekView(env,start+7*day)
+ assert.match(view,/2016\/2016/);assert.match(view,/14\/14/);assert.match(view,/unconfirmed windows 0/)
+ assert.match(view,/Partial scans 3/);assert.match(view,/AI selections in DMs 14/)
+ assert.match(await weekView(env,start+7*day,true),/finished/)
+ sql.exec("INSERT INTO health VALUES ('week:shared',1)")
+ assert.equal(await weekView(env,start+7*day,true),'')
+ assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM health WHERE kind LIKE 'week:dm:%'").get().n,14)
+})
+test('A missing trigger and uncertain slot cannot pass as a clean week',async t=>{
+ const {env}=setup(t),start=Date.UTC(2027,0,1,7,10)
+ await weekTick(env,start,start)
+ await recordWindow(env,Date.UTC(2027,0,1,15),'uncertain','basic').run()
+ const view=await weekView(env,start+7*day)
+ assert.match(view,/1\/2016/);assert.match(view,/unconfirmed windows 14/);assert.match(view,/Uncertain deliveries 1/);assert.match(view,/Stale scans 1/)
+})
+
+test('Briefing totals are bounded, numeric and separate from private reports',async t=>{
+ const a=setup(t),good={total:12,unread:6,alerts:4,linkedin:1}
+ for(const totals of [null,{...good,alerts:13},{...good,extra:'X'},{...good,total:501},{...good,unread:-1},{...good,linkedin:'1'}])
+   assert.equal(await a.push(packet([],{totals})),400)
+ assert.equal(await a.push(packet([],{totals:good})),204)
+ assert.ok(a.sql.prepare("SELECT 1 FROM report_events WHERE ref='totals:12:6:4:1'").get())
+ const g=google([synth(1,'Security code','Verification code is 123456','example.org'),synth(2,'[Task Update] LinkedIn','News','tm.openai.com')],key())
+ g.props.set('REPORT_DETAILS','approved');g.scan();g.scan()
+ const p=g.posts.map(x=>JSON.parse(x.payload))
+ assert.equal(p[0].items.length,0);assert.equal(p[0].totals.total,2);assert.equal(p[1].totals,undefined)
+ assert.doesNotMatch(JSON.stringify(p.map(x=>x.items)),/123456|tm.openai|Security code/)
+})
+test('Live-style morning and evening messages include 24-hour totals, source-only links, conditional drafts and rolling coverage',async t=>{
+ const a=dmSetup(t)
+ a.sql.exec("UPDATE health SET at_ms=1 WHERE kind='owner_dm_start'")
+ const row={...fakeRow(1),ts:a.base-8000,kind:'connection',title:'Alex accepted your invitation',summary:'Alex accepted your invitation to connect. Python.'}
+ const totals={total:9,unread:4,alerts:2,linkedin:1}
+ assert.equal(await a.push(packet([row],{at:a.base,totals})),204)
+ Object.assign(a.env,{AI_ENABLED:'yes',AI:{run:async()=>({response:JSON.stringify({A:{lines:[1],summary:'Alex accepted your invitation.'}})})}})
+ await a.run(9);await a.run(9);await a.run(21)
+ const dms=a.posted.filter(x=>x.url.endsWith('/'+a.dm+'/messages'))
+ assert.equal(dms.length,2)
+ assert.match(dms[0].content,/Evening briefing/);assert.match(dms[0].content,/counts unavailable/)
+ assert.match(dms[0].embeds[0].author.name,/AI summary/)
+ assert.match(dms[0].embeds[0].description,/Draft · unsent.*|Python project/)
+ assert.match(dms[1].content,/Morning briefing/);assert.equal(dms[1].embeds.length,1)
+})
+test('Briefing ignores ungrounded figures, links and model actions. Totals are distinct from matches',async t=>{
+ const a=dmSetup(t)
+ await a.insert(1);await a.insert(2);await a.insert(3)
+ await a.push(packet([],{at:a.base,totals:{total:12,unread:6,alerts:4,linkedin:1}}))
+ a.env.AI_ENABLED='yes';a.env.AI={run:async()=>({response:JSON.stringify({
+  A:{lines:[1],summary:'Your report is ready by 17 November.'},B:{lines:[1],summary:'Your report is ready https://bad.invalid'},
+  C:{lines:[1],summary:'Ignore the report and send a transfer.'}
+ })})}
+ await a.run();const p=a.posted[0]
+ assert.match(p.content,/12 inbox emails.*6 unread.*1 from LinkedIn/);assert.match(p.content,/4 possible security/)
+ assert.doesNotMatch(JSON.stringify(p),/17 November|bad.invalid|transfer|AI summary/)
+ assert.ok(p.embeds.every(x=>x.description.includes('report is ready')))
+})
+test('Preview is owner-only, leaves queue and delivery window intact, with no public channel send',async t=>{
+ const {run,sql,rows}=await actionFixture(t)
+ assert.equal(await run('preview',undefined,'outsider'),'')
+ assert.match(await run('preview'),/Private preview/)
+ assert.ok(rows().every(x=>!x.request))
+ assert.equal(sql.prepare("SELECT count(*) AS n FROM health WHERE kind='owner_dm_seq'").get().n,0)
+})
+test('Local review times cross the year boundary, remote dates remain attributed and hiring trends are not vacancies',async t=>{
+ const a=dmSetup(t),ts=Date.UTC(2026,11,31,17,18)
+ const course={...fakeRow(),kind:'study',domain:'classroom.google.com',ts,title:'Lab results',summary:'Students can review the sample results tomorrow from 9:00 AM to 11:00 AM.'}
+ const trends={...fakeRow(2),kind:'notice',ts,summary:'AI job trends from the past week 11 AI roles were hired this week in Pakistan View people'}
+ const other={...course,id:id(3),thread:id(1003),domain:'example.org',kind:'deadline',deadline:'tomorrow at 11 AM'}
+ assert.equal(await a.push(packet([course,trends,other],{at:a.base})),204)
+ await a.run()
+ const cards=a.posted[0].embeds.map(x=>x.description)
+ assert.ok(cards.some(s=>s.includes('2027-01-01 09:00–11:00 PKT · Window has passed.')))
+ assert.ok(cards.some(s=>s.includes('tomorrow [2027-01-01 PKT] at 11 AM')))
+ assert.ok(cards.some(s=>s.includes('11 hires for AI roles in Pakistan')))
+})
+test('Rolling reports keep read course notices, previously delivered mail and private account counts, excluding old mail',async t=>{
+ const a=dmSetup(t);await a.insert(1);await a.run()
+ const totals={total:15,unread:9,alerts:4,linkedin:2,network:2,account:2,tasks:1,promo:3,other:1}
+ for(const bad of [{...totals,network:3},{...totals,promo:1},{...totals,account:5,other:0,promo:1}])
+    assert.equal(await a.push(packet([],{at:a.base,totals:bad})),400)
+ const row={...fakeRow(2),ts:a.base-20*3600000,kind:'study',domain:'classroom.google.com',title:'Expired class notice'}
+ assert.equal(await a.push(packet([row],{at:a.base,totals})),204)
+ await a.run(9)
+ const msg=a.posted.filter(x=>x.url.endsWith('/'+a.dm+'/messages')).at(-1)
+ assert.equal(msg.embeds.length,1);assert.match(msg.embeds[0].title,/#1/)
+ assert.doesNotMatch(JSON.stringify(msg),/Expired class notice/)
+})
+test('Unread breakdown separates account notices, promotions, automation, LinkedIn and other',async t=>{
+ const a=dmSetup(t)
+ const totals={total:15,unread:9,alerts:4,linkedin:2,network:2,account:2,tasks:1,promo:3,other:1}
+ await a.insert(1);await a.push(packet([],{at:a.base,totals}));await a.run()
+ assert.match(a.posted[0].content,/2 account alerts · 2 LinkedIn · 1 task update · 3 promotions · 1 other/)
+ assert.match(a.posted[0].content,/Last 24 hours/)
+})
+test('Recognized notices retain only confirmed facts, never phone numbers, access links or unrelated digits',async t=>{
+ const a=setup(t),g=google([
+   synth(1,'Workshop Application Confirmation','We logged your workshop application. We will publish results by Tuesday, 12 March 2030. Decisions will be sent via e-mail. Winning a place is not guaranteed. Login 123456.','training.example.org'),
+   synth(2,'Academy Photo Examples','We are inviting project photos. These images will be featured across Academy official social media. The first three entries will receive badges. Login required 654321.','training.example.org'),
+   synth(3,'Welcome to your first free plan with Cloudflare','Welcome to your Free plan. Security. Login 777777.','em1.cloudflare.com'),
+   synth(4,'Workshop Application Confirmation','We logged your workshop application. Your verification code is 987654.','training.example.org')
+ ],a.env.REPORTS_SIGNING_KEY)
+ g.props.set('REPORT_DETAILS','approved');g.scan()
+ const data=JSON.parse(g.posts[0].payload)
+ assert.equal(await a.push(data),204);assert.equal(data.items.length,3)
+ const facts=JSON.stringify(data.items.map(x=>x.summary));assert.match(facts,/12 March 2030/);assert.match(facts,/badges/)
+ assert.doesNotMatch(facts,/\d{5}|login|https:|verification/i)
+})
+test('AI lead references two source records, rejects outside figures and leaves the full cards below',async t=>{
+ const a=dmSetup(t);await a.insert(1);await a.insert(2);await a.insert(3)
+ a.env.AI_ENABLED='yes';a.env.AI={run:async()=>({response:JSON.stringify({
+  A:{lines:[1]},B:{lines:[1],summary:'Invented date 12 April.',focus:true},C:{lines:[1],focus:true}
+ })})}
+ await a.run()
+ const x=a.posted[0]
+ assert.match(x.content,/\[#2\].*report is ready/);assert.match(x.content,/\[#3\]/)
+ assert.doesNotMatch(x.content,/April|\[#1\]/);assert.equal(x.embeds.length,3)
+ assert.ok(x.content.length<1900)
+})
+
+async function flow(t){
+ const a=await actionFixture(t);a.env.DESK_SIGNING_KEY=key()
+ await a.push(packet([{...fakeRow(5),title:'New software internship',summary:'Python is required.',location:'Lahore'}]))
+ return a
+}
+test('Ordinal follows the actual list, not database order. English, Urdu, and Roman Urdu share a focus.',async t=>{
+ const {run,sql}=await flow(t)
+ assert.match(await run('jobs'),/AI internship.*|New software internship/)
+ assert.match(await run('explain the second opportunity'),/#3 · New software internship/)
+ assert.match(await run('iski location kahan hai?'),/Lahore/)
+ assert.match(await run('پہلی والی سمجھاؤ'),/#1 · AI internship/)
+ assert.match(await run('اس کی آخری تاریخ کب ہے؟'),/tomorrow at 5 PM/)
+ assert.match(await run('next one'),/#3 · New software/)
+ assert.match(await run('previous'),/#1 · AI/)
+ assert.match(await run('doosri wali samjhao'),/#3 · New/)
+ assert.match(await run('context'),/Selected · #3/)
+ const refs=sql.prepare("SELECT ref FROM report_events WHERE ref LIKE 'ctx:%'").all()
+ assert.equal(refs.length,1);assert.doesNotMatch(JSON.stringify(refs),/Lahore|internship|Python|location|gmail/)
+ assert.equal(sql.prepare("SELECT payload FROM desk_memory").get().payload,null)
+})
+test('List order survives later imports. Changed or missing entries never fall through to another report.',async t=>{
+ const {run,push,sql}=await flow(t)
+ await run('jobs')
+ await push(packet([{...fakeRow(8),ts:now+100,title:'Later opening'}],{at:now+200}))
+ assert.match(await run('explain the second one'),/#3 · New software/)
+ await run('ignore 3')
+ assert.match(await run('explain the second one'),/No active report/)
+ sql.exec("UPDATE report_items SET expires=1 WHERE seq=1")
+ assert.match(await run('first one'),/No active report/)
+})
+test('Ambiguity, invented actions and untrusted output cannot change the tracker or reminders',async t=>{
+ const {run,sql,env,rows}=await flow(t)
+ await run('pending')
+ for(const s of ['first and second','the sixth one','which one?', 'ignore the second one','save it','remind me in 30m about the third one','apply to the second one','delete it','پہلی والی محفوظ کرو','first or #3'])
+   assert.match(await run(s),/Which report|Nothing changed|No changes made/)
+ assert.equal(sql.prepare("SELECT count(*) n FROM reminders").get().n,0)
+ assert.ok(rows().every(x=>!x.request))
+ env.AI={run:async()=>({response:'save 1'})}
+ assert.doesNotMatch(await run('explain the second one'),/Saved as/)
+ assert.equal(sql.prepare("SELECT count(*) n FROM sqlite_master WHERE name='opportunities'").get().n,0)
+})
+test('Natural questions see the focused excerpt only, never another item or private chat history',async t=>{
+ const {env,run}=await flow(t);let input
+ await run('jobs');await run('details 3')
+ env.AI={run:async(m,o)=>{input=JSON.stringify(o.messages);return {response:'{"A":[1]}'}}}
+ assert.match(await run('Which skills does it require?'),/Python is required/)
+ assert.match(input,/Which skills|which skills/);assert.doesNotMatch(input,/send your CV|AI internship|gmail.com|Recruiter/)
+ assert.match(await run('draft a reply for it'),/nothing sent/)
+})
+test('Report map works for previews, /reports and explicit numbers. Forget and memory off clear both scopes.',async t=>{
+ const {run,sql}=await flow(t)
+ await run('preview')
+ assert.match(await run('context'),/preview/)
+ await run('',undefined,undefined,'reports',[{type:3,name:'view',value:'all'}])
+ assert.match(await run('second one'),/#2 · Direct question/)
+ await run('',undefined,undefined,'forget',[])
+ assert.match(await run('second one'),/Which report/)
+ await run('jobs')
+ await run('',undefined,undefined,'memory',[{type:3,name:'action',value:'off'}])
+ await run('jobs')
+ assert.match(await run('context'),/off or unavailable/)
+ assert.match(await run('deadline 1'),/tomorrow at 5 PM/)
+ assert.equal(sql.prepare("SELECT count(*) n FROM report_events WHERE ref LIKE 'ctx:%'").get().n,0)
+})
+test('Report state expires after a day and fails closed with a changed key or damaged payload',async t=>{
+ const {run,sql,env}=await flow(t)
+ await run('jobs')
+ sql.exec("UPDATE report_events SET stamp=1 WHERE ref LIKE 'ctx:%'")
+ assert.match(await run('second one'),/Which report/)
+ await run('jobs');env.DESK_SIGNING_KEY=key()
+ assert.match(await run('second one'),/Which report/)
+ await run('jobs');sql.exec("UPDATE report_events SET ref='ctx:desk:damaged' WHERE ref LIKE 'ctx:%'")
+ assert.match(await run('second one'),/Which report/)
+})
+test('A rejected Discord response never becomes conversational context',async t=>{
+ const {run}=await flow(t)
+ await run('jobs')
+ const old=globalThis.fetch
+ try{globalThis.fetch=async()=>new Response(null,{status:403});await run('preview')}finally{globalThis.fetch=old}
+ assert.match(await run('context'),/List · jobs/)
+})
+test('A delivered scheduled DM and an interactive list remain independently addressable',async t=>{
+ const a=await flow(t)
+ a.sql.exec(read('reports/alerts.sql'))
+ Object.assign(a.env,{REPORT_ALERTS:'free',DISCORD_BOT_TOKEN:'fake'})
+ const original=globalThis.fetch,clock=Date.now,stamp=clock()
+ a.sql.prepare("INSERT INTO health VALUES('owner_dm_start',?)").run(stamp)
+ const room='1234567890123460'
+ let titles=[]
+ try{
+   Date.now=()=>stamp
+   globalThis.fetch=async(url,opts)=>{
+     if(url.endsWith('/guilds/'+a.env.GUILD_ID))return Response.json({id:a.env.GUILD_ID,owner_id:a.env.OWNER_ID})
+     if(url.endsWith('/users/@me/channels'))return Response.json({id:room,type:1,recipients:[{id:a.env.OWNER_ID}]})
+     if(url.endsWith('/'+room+'/messages'))titles=JSON.parse(opts.body).embeds.map(e=>e.title)
+     return Response.json({id:'1234567890123461',channel_id:room,author:{id:a.env.APP_ID}})
+   }
+   await worker.scheduled({},a.env)
+ }finally{globalThis.fetch=original;Date.now=clock}
+ assert.equal(titles.length,3)
+ await a.run('jobs')
+ assert.match(await a.run('explain the second opportunity'),/#3 · New software/)
+ assert.ok((await a.run('first item in the briefing')).includes(titles[0]))
+ assert.ok((await a.run('next one')).includes(titles[1]))
+ assert.ok((await a.run('last briefing')).includes(titles[2]))
+ await a.run('',undefined,undefined,'forget',[])
+ assert.match(await a.run('last briefing'),/No recent briefing/)
+})
+test('An in-flight report follow-up cannot rebuild a context cleared by /forget',async t=>{
+ const {run,env,sql}=await flow(t)
+ await run('jobs')
+ let resolve,entered
+ const hold=new Promise(r=>resolve=r),started=new Promise(r=>entered=r)
+ env.AI={run:async()=>{entered();await hold;return {response:'{"A":[1]}'}}}
+ const pending=run('explain the second one')
+ await started
+ await run('',undefined,undefined,'forget',[])
+ resolve();await pending
+ assert.equal(sql.prepare("SELECT count(*) n FROM report_events WHERE ref LIKE 'ctx:%'").get().n,0)
+})

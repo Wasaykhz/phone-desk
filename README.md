@@ -1,2 +1,75 @@
-# phone-desk
-Phone Desk is a private Discord assistant for AI-assisted inbox briefings, opportunities, reminders and contextual follow-ups, built with Cloudflare Workers, D1 and Google Apps Script.
+# Phone Desk
+
+![Phone Desk demo showing a follow-up in Roman Urdu about the second item in a Discord briefing](docs/phone-desk.svg)
+
+**Phone Desk is a personal Discord assistant that turns Gmail and LinkedIn notification emails into two daily briefings.** Ask about a particular item, check the original message, and set a reminder from your phone. The scheduled service runs on Cloudflare and Google Apps Script, independently of a laptop or ChatGPT subscription.
+
+[Try the demo](#try-the-demo) · [Architecture](#architecture) · [Deployment guide](docs/setup.md) · [Privacy and limitations](docs/privacy.md) · [Portfolio](https://wasaykhz.vercel.app/)
+
+## Why I built it
+
+I wanted one place to catch internship openings, course deadlines and messages that need a reply. An early version showed zero highlights even when messages were unread. The interface made two different counts look interchangeable. The current briefing separates inbox activity from the smaller set of messages it can safely summarize.
+
+At **8 AM and 8 PM Pakistan time**, the assistant looks back 24 hours. It includes eligible read and unread mail, ranks up to six highlights for the DM, and links back to Gmail for verification. LinkedIn coverage depends on the notifications that reach Gmail. The assistant cannot see live LinkedIn account activity.
+
+## Try the demo
+
+With **Node.js 24** and Git installed, run these commands. No package installation, API key, or account connection is needed.
+
+```sh
+git clone https://github.com/Wasaykhz/phone-desk.git
+cd phone-desk
+node demo.mjs
+```
+
+The [demo](demo.mjs) runs the [Discord command handler](reports/actions.mjs) against fictional messages in an in-memory SQLite database. External services are disabled. The reminder disappears when the demo exits.
+
+| Request in Discord | What happens in the demo |
+| --- | --- |
+| `/desk request:today` | Lists the student research showcase and an ML internship. |
+| `/desk request:explain the second one` | Selects internship #41 and shows the Python project requirement. |
+| `/desk request:iski deadline kab hai?` | Answers the Roman Urdu question with the March 12 deadline from #41. |
+| `/desk request:remind 41 tomorrow 10am` | Schedules a reminder for 10 AM PKT in the simulated database. |
+| `/desk request:context` | Shows the original list order and the selected report number. |
+
+## Architecture
+
+```mermaid
+flowchart TD
+  G["Gmail and Google Tasks"] --> S["Apps Script collectors"]
+  S -->|"Signed counts or filtered records"| W["Cloudflare Worker"]
+  W <-->|"Reports and session state"| DB[("D1")]
+  W <-->|"Optional evidence selection"| AI["Workers AI"]
+  W -->|"Morning and evening"| DM["Discord DM"]
+  C["Private Discord channel"] <-->|"Commands and replies"| W
+```
+
+| Engineering decision | Implementation |
+| --- | --- |
+| Keep the same item selected even when new mail arrives | [Encrypted report references](worker.mjs) preserve the displayed order. A scheduled DM and a conversation each have their own list. |
+| Make summaries traceable | [Evidence selection](reports/select.mjs) checks line references and summary wording. Filtered excerpts provide a fallback. |
+| Keep actions under user control | [Report commands](reports/actions.mjs) require explicit IDs for saving, ignoring and setting reminders. A draft stays in Discord. |
+| Handle delivery failures | The [Worker](worker.mjs) reserves a delivery window before sending. [Seven-day counters](reports/week.mjs) track accepted sends, uncertain outcomes and stale scans. |
+| Separate memory from mail | General chat shares up to six exchanges for 24 hours across `/ask` and `/quick`. Report context holds references. Use `/forget` to clear both. |
+
+## Verification
+
+```sh
+npm test
+npm run check
+npm run build
+```
+
+The published snapshot passed **202 offline tests** and **four audit checks** with Node.js 24. The build also requires Python 3 available as `python3`. It produces a single Worker module in `dist/`.
+
+- [Worker tests](test/worker.test.mjs) cover Discord signatures, owner restrictions, model limits and memory.
+- [Report tests](test/reports.test.mjs) exercise filtering, card selection, delivery retries and follow-ups in English, Urdu and Roman Urdu.
+- [Channel tests](test/channel.test.mjs) and [protocol simulations](test/Phone-Desk-WhatsApp.test.mjs) include experimental WhatsApp work. The deployed Worker has no WhatsApp endpoint.
+
+## Running your own instance
+
+This is a single-owner project under reliability testing. The [setup guide](docs/setup.md) describes the required private configuration. The public code uses example domains and synthetic fixtures. No production configuration is included.
+
+The core path is designed for free-tier usage. Provider quotas and availability can limit generation or delivery. No paid model fallback is required. Read the [data flow and limitations](docs/privacy.md) before connecting an inbox.
+
+Built by [Abdul Wasy Khanzada](https://github.com/Wasaykhz) · [Portfolio](https://wasaykhz.vercel.app/)

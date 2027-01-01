@@ -1,0 +1,16 @@
+{
+  "timeZone": "Asia/Karachi",
+  "dependencies": {
+    "enabledAdvancedServices": [
+      {"userSymbol": "Gmail", "version": "v1", "serviceId": "gmail"},
+      {"userSymbol": "Tasks", "version": "v1", "serviceId": "tasks"}
+    ]
+  },
+  "exceptionLogging": "NONE",
+  "runtimeVersion": "V8",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.metadata",
+    "https://www.googleapis.com/auth/tasks.readonly",
+    "https://www.googleapis.com/auth/script.external_request"
+  ]
+}

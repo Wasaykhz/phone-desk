@@ -1,0 +1,28 @@
+# Data flow and limitations
+
+Phone Desk assumes one owner in one private Discord server. Give the bot a dedicated text channel. Everyone with access to a delivery destination, private project or credentials is part of the trust boundary.
+
+| Boundary | What crosses it |
+| --- | --- |
+| Google → aggregate feeds | [Metadata and task counts](../Code.gs) and [inbox flags](../Inbox/Code.gs). These paths send timestamps and counts. |
+| Google → optional report feed | [Filtered records](../Inbox/Reports.gs) can include message and thread IDs, sender domain, subject, excerpts, deadline and location. Expanded mode can include a sender name and address. |
+| Worker → D1 | [Report payloads](../reports/store.mjs) are encrypted. Expiry, source, score, timestamps, status and operational counters remain queryable. Reminder notes and opportunity aliases are separate application data. |
+| Worker → Workers AI | [Report selection](../reports/select.mjs) can send filtered subjects, numbered excerpts and the current question. Chat can send the prompt and recent chat exchanges. Optional external coding commands follow separate paths in the [Worker](../worker.mjs). |
+| Worker → Discord | Briefings, excerpts, Gmail links and reminders may be visible to the owner across signed-in devices. Device previews can expose content. |
+
+## Memory and deletion
+
+- General chat retains up to six exchanges. The session expires 24 hours after the first saved exchange. Older entries may be shortened.
+- Report follow-ups use separately encrypted list positions and report IDs for up to 24 hours. A new briefing does not replace an active discussion. Use `/desk request:briefing` to open its list.
+- `/forget` clears both forms of context. `/memory action:off` also pauses new memory. These controls leave Discord history, reminders, reports, provider records and usage counters alone.
+- Reports expire seven days after the source message timestamp. Scheduled cleanup requires the cleanup setting. Confirm the cron is running before relying on deletion. Past DMs are separate copies.
+
+## Limits of automation
+
+Sensitive-mail filters are heuristic. They can omit useful messages or miss sensitive material. The Google inbox collector needs read-only message access. Attachments are skipped. AI summaries can misinterpret context even when individual words occur in the source. Verify deadlines, senders and decisions in Gmail.
+
+LinkedIn information comes from emails. Notification settings, delays and previously handled invitations affect coverage. Phone Desk does not browse LinkedIn, accept invitations, send replies or apply for jobs. A saved or applied status only updates the local tracker.
+
+Generated text and email contents cannot execute report commands. Use an explicit report number to change a record or schedule its reminder. The offline WhatsApp prototype is separate from the live Discord routes.
+
+Never paste real messages, bot tokens, Worker URLs, database exports or screenshots containing private details into public issues. Reproduce bugs with synthetic records from the [test suite](../test/reports.test.mjs).

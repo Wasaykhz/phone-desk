@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Phone Desk. From an inbox list to a reminder in Discord.</title>
+<desc>Fictional demo. Two messages arrive. The second is report 41. A question in Roman Urdu resolves to that same report and a reminder command uses its explicit number.</desc>
+<defs>
+ <linearGradient id="bg" x2="1" y2=".75"><stop stop-color="#071526"/><stop offset="1" stop-color="#10284a"/></linearGradient>
+ <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#598baf" opacity=".32"/></pattern>
+</defs>
+<rect width="1280" height="640" rx="28" fill="url(#bg)"/>
+<path fill="url(#dots)" d="M558 0H1280V640H558z"/>
+<g transform="translate(65,66)">
+ <rect width="66" height="66" rx="19" fill="#63efd0"/>
+ <path d="M15 19h36v26H33l-9 8v-8h-9zM15 20l18 14 18-14" stroke="#072336" stroke-width="4" fill="none" stroke-linejoin="round"/>
+</g>
+<g fill="#f4f9ff">
+ <text x="65" y="233" font-size="83" font-weight="bold" letter-spacing="-4">Phone Desk</text>
+ <text x="68" y="305" font-size="35">Your inbox, twice a day.</text>
+ <text x="68" y="356" font-size="35" fill="#67f0d4">Ask follow-ups in Discord.</text>
+ <path d="M68 411H518" stroke="#35526a" stroke-width="2"/>
+ <text x="68" y="456" font-size="21" fill="#bfd2e9">Cloudflare Workers  /  D1  /  Workers AI</text>
+ <text x="68" y="490" font-size="21" fill="#bfd2e9">Google Apps Script  /  Discord</text>
+ <text x="68" y="578" font-size="20" fill="#87a9cb">github.com/Wasaykhz/phone-desk</text>
+</g>
+<g transform="translate(626,48)">
+ <rect width="596" height="544" rx="26" fill="#0c182b" stroke="#385575" stroke-width="2"/>
+ <circle cx="36" cy="39" r="6" fill="#6bf1d6"/>
+ <text x="56" y="46" font-size="19" fill="#e3efff" font-weight="bold">Private desk</text>
+ <text x="560" y="45" font-size="16" fill="#97b9db" letter-spacing="2" text-anchor="end">FICTIONAL DEMO</text>
+ <path d="M0 75H596" stroke="#344862"/>
+ <g font-size="21" fill="#eaf4ff">
+  <text x="33" y="119" fill="#a0bde0">Today</text>
+  <text x="33" y="158" fill="#93afce">#68</text><text x="103" y="158">Student research showcase</text>
+  <text x="33" y="196" fill="#63efd0" font-weight="bold">#41</text><text x="103" y="196" font-weight="bold">ML internship</text>
+  <path d="M27 172h-5v28h5" fill="none" stroke="#63efd0" stroke-width="3"/>
+  <rect x="270" y="229" width="293" height="54" rx="14" fill="#274c82"/>
+  <text x="416" y="263" text-anchor="middle">Explain the second one</text>
+  <text x="33" y="324"><tspan fill="#63efd0">#41</tspan>   Include a Python project.</text>
+  <rect x="284" y="355" width="279" height="54" rx="14" fill="#274c82"/>
+  <text x="423" y="389" text-anchor="middle">Iski deadline kab hai?</text>
+  <text x="33" y="453"><tspan fill="#63efd0">#41</tspan>   12 March at 5 PM</text>
+  <text x="33" y="508" font-size="18" fill="#99b7d8">/desk request:remind 41 tomorrow 10am</text>
+ </g>
+</g>
+</svg>

@@ -1,0 +1,13 @@
+{
+  "timeZone": "Asia/Karachi",
+  "dependencies": {"enabledAdvancedServices":[{"userSymbol":"Gmail","version":"v1","serviceId":"gmail"}]},
+  "exceptionLogging":"NONE",
+  "runtimeVersion":"V8",
+  "oauthScopes":[
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/script.scriptapp"
+  ],
+  "urlFetchWhitelist": ["https://your-worker.example.org/inbox-feed","https://your-worker.example.org/report-feed"],
+  "webapp":{"access":"MYSELF","executeAs":"USER_DEPLOYING"}
+}
