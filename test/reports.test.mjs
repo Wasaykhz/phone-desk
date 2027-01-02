@@ -1965,6 +1965,38 @@ test('Frontend · retry keeps the composer and newer draft, and displays code as
  assert.equal(button('Plan').disabled,false)
 })
 
+test('Frontend · changing the inbox filter discards an earlier report summary',async t=>{
+ const {go,get,find,click,expand,responses}=await frontend(t)
+ const pending=Promise.withResolvers()
+ responses.report=()=>pending.promise
+ go('Inbox');expand()
+ const read=click('Summary')
+ const search=find(x=>x.type==='search')
+ search.value='different title';search.oninput()
+ pending.resolve(Response.json({text:'Previous result'}))
+ await read
+ assert.ok(!get('sheet').open)
+ assert.equal(get('notice').textContent,'')
+})
+
+test('Frontend · sign-in and reconnect each have a main landmark',async t=>{
+ const a=await flow(t)
+ const html=await (await webCall(a,'',{},'GET')).text()
+ for(const id of ['gate','reconnect'])assert.match(html,new RegExp('<div id="'+id+'" role="main"'))
+})
+
+test('Frontend · composing text with Enter does not submit a task',async t=>{
+ const {go,get,find,calls,waitFor}=await frontend(t)
+ go('Planner')
+ const field=find(x=>x['aria-label']==='New task')
+ field.value='Study notes'
+ field.onkeydown({key:'Enter',isComposing:true})
+ assert.equal(calls.includes('todo'),false)
+ field.onkeydown({key:'Enter',isComposing:false})
+ await waitFor(()=>get('notice').textContent==='Task added.')
+ assert.equal(calls.filter(op=>op==='todo').length,1)
+})
+
 test('Frontend · invalid and unconfirmed reminders preserve the form for correction',async t=>{
  const {click,get,calls,responses}=await frontend(t)
  click('Set reminder')

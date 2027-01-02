@@ -84,9 +84,9 @@ textarea{font:inherit;resize:vertical;width:100%;border-radius:12px;border:1px s
 .actions b{text-transform:capitalize;font-size:13px}.actions select{max-width:100%;flex:1;min-width:120px}
 .stack input,select{max-width:100%}.task{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:500}
 .task input{accent-color:var(--teal);width:18px;height:18px;flex:none}
-dialog{padding:22px;width:min(540px,94vw);max-height:85svh;border-radius:20px;border:1px solid var(--edge);box-shadow:0 16px 80px #071f2544}
+dialog{overflow-wrap:anywhere;padding:22px;width:min(540px,94vw);max-height:85svh;border-radius:20px;border:1px solid var(--edge);box-shadow:0 16px 80px #071f2544}
 dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
-#body{margin-top:15px}.answer,.bubble{white-space:pre-wrap;overflow-wrap:anywhere}
+#body{margin-top:15px}#body .stack{grid-template-columns:minmax(0,1fr)}.answer,.bubble{white-space:pre-wrap;overflow-wrap:anywhere}
 .chat{max-width:850px;margin:auto;display:flex;flex-direction:column;gap:12px;height:max(450px,calc(100dvh - 205px))}
 .chatContext,.composer,.topics{display:flex;align-items:center;gap:8px}
 .chatContext{justify-content:space-between}.chatContext select{min-width:0;flex:1;max-width:260px;font-size:14px}
@@ -153,7 +153,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
  .composer{scroll-margin-bottom:10px}
 }
 </style></head><body>
-<div id="gate"><div class="sign">
+<div id="gate" role="main"><div class="sign">
 <section class="art"><div class="brand">Phone Desk</div>
 <svg aria-hidden="true" viewBox="0 0 310 275" fill="none">
 <g stroke="#68c1ae" opacity=".4"><circle cx="155" cy="137" r="130" stroke-dasharray="3 7"/><circle cx="155" cy="137" r="108"/><path d="M0 137h310M155 0v275"/></g>
@@ -168,7 +168,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
 <label for="pass">One-time code</label><input type="password" required id="pass" minlength="32" maxlength="32" autocomplete="one-time-code" spellcheck="false" placeholder="Paste your code from Discord">
 <button type="submit" class="btn primary">Open Phone Desk →</button><small>Use the code within 3 minutes. Your session lasts 30 minutes.</small><p id="message" role="status"></p></form>
 </div></div>
-<div id="reconnect" class="panel" hidden><p role="status">Could not verify your session. Reconnect to continue.</p><button class="btn" id="retry">Retry</button><button class="btn" id="leave">Sign out</button></div>
+<div id="reconnect" role="main" class="panel" hidden><h1>Reconnect</h1><p role="status">Could not verify your session. Reconnect to continue.</p><button class="btn" id="retry">Retry</button><button class="btn" id="leave">Sign out</button></div>
 <div id="app" hidden><aside><div class="brand">Phone Desk</div><nav aria-label="Dashboard" class="menu"></nav>
 <div class="sidefoot"><b>Private session</b>Owner access<br>Pakistan time · UTC+5</div></aside>
 <main><header class="split"><span id="date" class="meta"></span><div class="inline"><button hidden class="btn" id="install">Install</button><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
@@ -429,7 +429,7 @@ function dashboardClient(){
    const p=panel('My tasks','Private Phone Desk list · separate from Google Tasks')
    const field=input('New task','Add a task…')
    const add=()=>{if(field.value.trim())action('Task','todo',field.value.trim(),{},true)}
-   field.onkeydown=e=>{if(e.key==='Enter')add()}
+   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()}
    p.append(toolbar(field,primary('Add',add)))
    for(const t of data.todos){
      const line=el('div','row split')
@@ -850,7 +850,8 @@ function dashboardClient(){
      rows.forEach(x=>report(x,list))
      if(!rows.length)empty(list,'No reports match this view. Check Gmail for other messages.')
    }
-   search.oninput=filter.onchange=paint;tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
+   search.oninput=filter.onchange=()=>{++view;paint()}
+   tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
  }
  function career(root){
    const cols=el('div','columns'),board=panel('Application tracker','Update a stage after you take the step yourself.')
@@ -955,7 +956,6 @@ function dashboardClient(){
    $('gate').hidden=false;$('pass').value='';$('message').textContent=text
    $('refresh').setAttribute('aria-busy','false')
    $('refresh').disabled=false;$('access').querySelector('button').disabled=false
-   $('refresh').setAttribute('aria-busy','false')
  }
  async function load(code='',initial=false){
    const current=++version
