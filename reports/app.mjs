@@ -13,10 +13,41 @@ async function taskText(c,id,content,write=false){
  if(!write)return new TextDecoder().decode(await crypto.subtle.decrypt(p,key,raw.slice(12)))
  return btoa(String.fromCharCode(...iv,...new Uint8Array(await crypto.subtle.encrypt(p,key,raw))))
 }
-export async function todoList(c){
+// Manual task IDs begin with 2–8. A separate 19-digit range gives each report
+// one stable ID and lets SQLite reject duplicate saves without a new table.
+const reportTaskId=seq=>'1'+String(seq).padStart(18,'0')
+export async function reportTaskStates(c){
+ await c.sql(titleDDL).run()
+ const {results}=await c.sql("SELECT id,done FROM desk_todos WHERE id LIKE '1%' LIMIT 40").all()
+ return new Map(results.map(t=>[Number(t.id.slice(1)),!!t.done]))
+}
+export async function reportTask(c,seq,action){
+ if(!report(seq))return 'Use task N with an active report number.'
+ const {sql,n}=c,id=reportTaskId(seq)
+ const active="SELECT 1 FROM report_items WHERE seq=? AND received<=? AND expires>? AND COALESCE(request,'')!='desk-ignore'"
+ await sql(titleDDL).run()
+ if(!await sql(active,seq,n,n).first())return 'No active report with that number. Nothing changed.'
+ if(action==='add'){
+   const label=await taskText(c,id,'Review report #'+seq,true)
+   const added=await sql('INSERT OR IGNORE INTO desk_todos SELECT ?,?,0,? WHERE (SELECT COUNT(*) FROM desk_todos)<40 AND EXISTS('+active+')',id,label,n,seq,n,n).run()
+   if(added.meta.changes)return 'Planner task added for #'+seq+'. No reminder scheduled. Use deadlines to check dates.'
+ }else{
+   const done=action==='done'?1:0
+   const result=await sql('UPDATE desk_todos SET done=? WHERE id=? AND done<>? AND EXISTS('+active+')',done,id,done,seq,n,n).run()
+   if(result.meta.changes)return 'Planner task #'+seq+(done?' marked done.':' reopened.')+' Reminders are unchanged.'
+ }
+ const existing=await sql('SELECT done FROM desk_todos WHERE id=?',id).first()
+ if(existing)return 'Task #'+seq+' already '+(existing.done?'done. Use task reopen '+seq+'.':'open.')
+ return action==='add'?'Task not added. Check the 40-task limit and report availability.':'No linked task. Use task '+seq+' to add one.'
+}
+export async function todoList(c,reports=[]){
  await c.sql(titleDDL).run()
  const {results}=await c.sql('SELECT id,content,done FROM desk_todos ORDER BY done,created DESC LIMIT 40').all()
- return Promise.all(results.map(async r=>({id:r.id,done:!!r.done,label:await taskText(c,r.id,r.content).catch(()=>'Task unavailable')})))
+ const titles=new Map(reports.map(x=>[reportTaskId(x.id),x.title]))
+ return Promise.all(results.map(async r=>{
+   const label=await taskText(c,r.id,r.content).catch(()=>null)
+   return {id:r.id,done:!!r.done,label:label&&titles.has(r.id)?label+' · '+titles.get(r.id):label||'Task unavailable'}
+ }))
 }
 export async function appAction(c,b){
  const {op,value:v,ref,mode}=b

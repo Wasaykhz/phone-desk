@@ -2,6 +2,35 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 19 · Catch up between briefings
+
+- Ask what changed since the last accepted private briefing or review email reports from the last 24 hours. Phone Desk groups results by Gmail thread.
+- Open a [thread history](docs/commands.md#catch-up-between-briefings) to check excerpts, differing dates, linked tasks and reminders. These requests work with AI off and leave scheduled deliveries unchanged.
+
+## Phase 18 · Coursework and opportunity reviews
+
+- Filter campus notices, see linked tasks and reminders, and request a 15, 30 or 60 minute study session for one report.
+- Review a single opportunity or compare two email excerpts against saved skills. The [command guide](docs/commands.md#review-coursework-and-compare-opportunities) explains coverage and limits.
+- All four requests run locally in the Worker. They leave tasks, reminders, applications and mailbox contents unchanged.
+
+## Phase 17 · Email deadlines, Planner tasks and reminders
+
+- Ask for upcoming email deadlines in Pakistan time, review unclear dates separately and see which reports need a reminder. Each entry links to the original Gmail thread.
+- Use a report number to add, complete or reopen a personal Planner task from Discord. The app displays titles from the current snapshot without copying them into saved tasks.
+- Flag earlier dates when a newer message in the same thread contains a date or a change notice. Deadline-based reminders check for updates before scheduling. Existing reminders stay unchanged. See the [command guide](docs/commands.md#check-email-deadlines-and-add-planner-tasks).
+
+## Phase 16 · Returning to earlier conversations
+
+- Review recent questions or recover a saved reply without a model call. English, Roman Urdu and Urdu recap phrases work in general Cloudflare chat.
+- Return to a specific topic using a phrase from a saved question. Ambiguous requests show the matching questions for clarification.
+- Ask a standalone question without including previous messages or preferences, or adding the exchange to saved chat. See the [chat examples](docs/commands.md#continue-a-conversation).
+
+## Phase 15 · Dashboard access and preference controls
+
+- Check session expiry and device registration from the private Discord channel with `dashboard status`.
+- Use `dashboard signout` to end the session and cancel unused sign-in attempts while keeping the passkey and alerts. Use `dashboard lock` if a device is lost.
+- Clear one preference at a time with `clear goal`, `clear skills`, `clear language` or `clear style`. Recent chat and other preferences remain available.
+
 ## Phase 14 · Installable owner app
 
 - Added home, chat, a personal task list, interactive reminders, study assistance, inbox actions, application tracking, LinkedIn notices and notification controls.

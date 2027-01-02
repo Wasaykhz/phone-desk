@@ -8,8 +8,10 @@ const encode=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','
 const decode=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
 const nonce=()=>encode(crypto.getRandomValues(new Uint8Array(32)))
 const bytes=s=>new TextEncoder().encode(s)
-export async function deviceSetup(c){
+export async function deviceSetup(c,{schemaOnly=false}={}){
  await c.sql(ddl).run()
+ // A status check must never pair a device or replace a registration.
+ if(schemaOnly)return
  await c.sql('INSERT INTO desk_device(singleton,owner) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET owner=excluded.owner,credential=NULL,handle=NULL,challenge=NULL,enrollment=NULL,pushkey=NULL,subscription=NULL WHERE owner<>excluded.owner',c.device).run()
 }
 const record=c=>c.sql('SELECT * FROM desk_device WHERE owner=?',c.device).first()

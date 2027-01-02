@@ -677,33 +677,64 @@ function dashboardClient(){
    const token=sessionId
    try{
      const opts=create?await perform('passkey','enroll'):await request('options',{})
+     if(token!==sessionId)return
      opts.challenge=from64(opts.challenge)
      if(create)opts.user.id=from64(opts.user.id)
      const cred=await navigator.credentials[create?'create':'get']({publicKey:opts})
      if(!cred||!cred.toJSON||token!==sessionId)throw Error()
      if(create){
        const r=await perform('passkey','register',{payload:cred.toJSON()})
-       if(token===sessionId){await load();status(r.text)}
-     }else{await request('unlock',cred.toJSON());await load()}
+       if(token===sessionId)await load()
+       if(token===sessionId)status(r.text)
+     }else{
+       await request('unlock',cred.toJSON())
+       if(token===sessionId)await load()
+     }
    }catch{
+     if(token!==sessionId)return
      const msg=create?'Could not register. Sign in with a fresh Discord code, then retry in your regular browser.':'No passkey verified. Try again or use your Discord code.'
      if(create)status(msg);else $('message').textContent=msg
    }
  }
- $('unlock').onclick=()=>authenticate()
+ // The two sign-in methods and logout share one browser session.
+ function gateBusy(busy){
+   $('unlock').disabled=$('pass').disabled=$('access').querySelector('[type=submit]').disabled=busy
+ }
+ async function signIn(code){
+   if($('unlock').disabled||data)return
+   const token=sessionId
+   gateBusy(true)
+   try{await (code?load(code):authenticate())}
+   finally{if(token===sessionId)gateBusy(false)}
+ }
+ $('unlock').onclick=()=>signIn()
  async function enablePush(){
    if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){status('Browser alerts unavailable. Try Chrome or AgentRing.');return}
    if(data.device.push&&!confirm('Replace the registered browser with this one?'))return
+   const token=sessionId
    try{
-     if(await Notification.requestPermission()!=='granted'){status('Notifications are disabled in browser settings.');return}
-     const r=await perform('push','key'),reg=await navigator.serviceWorker.getRegistration('/dashboard')
+     const permission=await Notification.requestPermission()
+     if(token!==sessionId)return
+     if(permission!=='granted'){status('Notifications are disabled in browser settings.');return}
+     const r=await perform('push','key')
+     if(token!==sessionId)return
+     const reg=await navigator.serviceWorker.getRegistration('/dashboard')
+     if(token!==sessionId)return
      if(!reg?.active)throw Error()
      let sub=await reg.pushManager.getSubscription()
-     if(sub&&String(new Uint8Array(sub.options.applicationServerKey))!==String(from64(r.publicKey))){await sub.unsubscribe();sub=null}
+     if(token!==sessionId)return
+     if(sub&&String(new Uint8Array(sub.options.applicationServerKey))!==String(from64(r.publicKey))){
+       await sub.unsubscribe()
+       if(token!==sessionId)return
+       sub=null
+     }
      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:from64(r.publicKey)})
+     if(token!==sessionId)return
      const saved=await perform('push','subscribe',{payload:sub.toJSON()})
-     await load();status(saved.text)
-   }catch{status('Could not enable alerts. Check permissions or use AgentRing.')}
+     if(token!==sessionId)return
+     await load()
+     if(token===sessionId)status(saved.text)
+   }catch{if(token===sessionId)status('Could not enable alerts. Check permissions or use AgentRing.')}
  }
  if(window.navigator?.serviceWorker)window.navigator.serviceWorker.register('/dashboard/sw.js',{scope:'/dashboard'}).catch(()=>{})
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false})
@@ -953,6 +984,7 @@ function dashboardClient(){
    voice?.abort();chat=[];drafts.clear();sending=null;resetting=false;working='';method='ask';selected=null;closeSheet();status('');$('lead').textContent=''
    $('reconnect').hidden=true;$('stale').hidden=true
    $('app').hidden=true;$('content').replaceChildren();$('warning').replaceChildren();$('sync').textContent=''
+   gateBusy(false)
    $('gate').hidden=false;$('pass').value='';$('message').textContent=text
    $('refresh').setAttribute('aria-busy','false')
    $('refresh').disabled=false;$('access').querySelector('button').disabled=false
@@ -962,6 +994,7 @@ function dashboardClient(){
    $('retry').disabled=$('refresh').disabled=true;$('access').querySelector('button').disabled=true
    $('refresh').setAttribute('aria-busy','true')
    $('message').textContent=code?'Checking code…':''
+   if(initial)gateBusy(true)
    try{
      if(code){
        const verification=await call('login',code)
@@ -996,15 +1029,20 @@ function dashboardClient(){
      }
    }
  }
- $('access').onsubmit=e=>{e.preventDefault();const code=$('pass').value.trim();$('pass').value='';load(code)}
+ $('access').onsubmit=e=>{
+   e.preventDefault()
+   const code=$('pass').value.trim()
+   $('pass').value=''
+   if(code)return signIn(code)
+ }
  $('retry').onclick=$('refresh').onclick=()=>load()
  $('leave').onclick=$('exit').onclick=async()=>{
    clear('Signing out…')
-   const current=version,submit=$('access').querySelector('button')
-   submit.disabled=true
+   const current=version
+   gateBusy(true)
    try{const r=await call('logout');if(current!==version)return;if(!r.ok&&r.status!==401)throw Error();$('message').textContent='Signed out.'}
    catch{if(current===version)$('message').textContent='Sign-out unconfirmed. Run dashboard lock in Discord.'}
-   finally{if(current===version)submit.disabled=false}
+   finally{if(current===version)gateBusy(false)}
  }
  window.addEventListener('pagehide',()=>clear())
  window.addEventListener('pageshow',e=>{if(e.persisted)load('',true)})

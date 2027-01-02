@@ -1236,3 +1236,137 @@ test('Phase 10 · low local allowance routes straight to the smaller model with 
  assert.equal(sql.prepare('SELECT count(*) n FROM asks').get().n,80)
  assert.equal(sql.prepare('SELECT count(*) n FROM ai_external').get().n,0)
 })
+
+test('Phase 16 · local recap and lookup keep the original memory and quota even when AI is offline',async()=>{
+ const calls=start7()
+ await ask6('ask','Compare C++ vectors with arrays')
+ await ask6('quick','Explain a C pointer')
+ const before=row7()
+ env.AI_ENABLED='no'
+ for(const q of ['chat recap','Where did we leave off?','Hum kya baat kar rahe thay?','ہم کیا بات کر رہے تھے؟']){
+   const r=await ask6('ask',q)
+   assert.equal(r.initial.data.flags,64)
+   assert.match(r.text,/C pointer[\s\S]+C\+\+ vectors[\s\S]+PKT/)
+   assert.doesNotMatch(r.text,/Reply [12]/)
+ }
+ const cpp=(await ask6('quick','recall: C++')).text
+ assert.match(cpp,/Reply 1/);assert.doesNotMatch(cpp,/Reply 2/)
+ assert.match((await ask6('ask','recall: C')).text,/Reply 2/)
+ assert.match((await ask6('ask','recall: vector')).text,/No saved question/)
+ assert.deepEqual(row7(),before);assert.equal(calls.length,2)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM asks').get().n,2)
+})
+test('Phase 16 · resume one earlier topic without sharing other turns or losing them from chat',async()=>{
+ const calls=start7()
+ await ask6('ask','Explain binary search')
+ await ask6('ask','Review stacks')
+ const expiry=row7().expires
+ await ask6('quick','Back to binary search: Show an example in C')
+ assert.deepEqual(calls.at(-1).slice(1),[
+   {role:'user',content:'Explain binary search'},{role:'assistant',content:'Reply 1'},
+   {role:'user',content:'Show an example in C'}])
+ assert.doesNotMatch(JSON.stringify(calls.at(-1)),/stacks|Reply 2/)
+ await ask6('ask','wapas binary search: ab asaan karo')
+ assert.equal(calls.at(-1)[1].content,'Explain binary search')
+ assert.equal(calls.at(-1).length,4)
+ assert.match((await ask6('ask','chat recap')).text,/Review stacks/)
+ assert.equal(row7().expires,expiry)
+ assert.doesNotMatch(row7().payload,/stacks|binary search/)
+})
+test('Phase 16 · ambiguous, missing or incomplete topics never send a guessed match to AI',async()=>{
+ const calls=start7()
+ for(const q of ['Why?','aur samjhao','کیوں؟'])assert.match((await ask6('ask',q)).text,/No recent chat/)
+ await ask6('ask','Explain nested loops')
+ await ask6('ask','Explain loops in Python')
+ const before=row7()
+ for(const q of ['recall: loops','back to loops: give me an example']){
+   const r=await ask6('ask',q)
+   assert.match(r.text,/More than one question/)
+   assert.doesNotMatch(r.text,/Reply [12]/)
+ }
+ assert.match((await ask6('ask','Back to sorting: explain')).text,/No saved question/)
+ for(const q of ['standalone:','recall:','back to loops:','back to: explain'])assert.match((await ask6('ask',q)).text,/Try/)
+ assert.match((await ask6('ask','back to loops: example@example.invalid')).text,/sensitive/)
+ assert.deepEqual(row7(),before);assert.equal(calls.length,2)
+})
+test('Phase 16 · language variants and simple continuations use the expected conversation',async()=>{
+ start7()
+ const models=[]
+ env.AI.run=async(model,input)=>{models.push([model,input.messages]);return {response:'Sample explanation'}}
+ await ask6('ask','لوپ کی مثال دیں')
+ await ask6('ask','واپس لوپ: آسان مثال')
+ assert.equal(models.at(-1)[1][1].content,'لوپ کی مثال دیں')
+ assert.equal(models.at(-1)[1].at(-1).content,'آسان مثال')
+ for(const q of ['جاری رکھو','aur samjhao','Tell me more.']){
+   await ask6('ask',q);assert.match(models.at(-1)[0],/20b$/)
+   assert.equal(models.at(-1)[1].at(-1).content,q)
+ }
+})
+test('Phase 16 · standalone turns do not read, write or displace conversation memory',async()=>{
+ const calls=start7()
+ await ask6('ask','Explain linked lists')
+ const before=row7()
+ const result=await ask6('quick','standalone: Compare trees and graphs')
+ assert.match(result.text,/standalone · unsaved/)
+ assert.equal(calls[1].length,2)
+ assert.equal(calls[1][1].content,'Compare trees and graphs')
+ assert.deepEqual(row7(),before)
+ await ask6('ask','Why?')
+ assert.doesNotMatch(JSON.stringify(calls[2]),/trees|graphs/)
+ assert.match(JSON.stringify(calls[2]),/linked lists/)
+})
+test('Phase 16 · saved questions stay owner-only, and expiry, forget and opt-out still apply',()=>clock(async advance=>{
+ const calls=start7()
+ await ask6('ask','Explain topological sorting')
+ const denied=await dispatch({...interaction('ask',{question:'chat recap'}),channel_id:'1000000000000005'})
+ assert.match(denied.initial.data.content,/Unavailable/)
+ advance(86400001)
+ assert.match((await ask6('quick','recall: sorting')).text,/No recent chat/)
+ await ask6('quick','Explain breadth first search')
+ await dispatch(interaction('forget'))
+ assert.match((await ask6('ask','chat recap')).text,/No recent chat/)
+ await mem7('off')
+ assert.match((await ask6('quick','back to search: how?')).text,/memory is off/)
+ assert.equal(calls.length,2)
+}))
+test('Phase 16 · a damaged session cannot expose or infer a topic',async()=>{
+ const calls=start7()
+ await ask6('ask','Explain a heap')
+ sql.exec("UPDATE desk_memory SET payload='broken'")
+ for(const q of ['recall: heap','back to heap: give an example','chat recap']){
+   assert.match((await ask6('ask',q)).text,/unavailable/)
+ }
+ assert.equal(calls.length,1)
+})
+test('Phase 16 · a reset while a focused reply is pending cannot restore that conversation',async()=>{
+ start7()
+ await ask6('ask','Explain arrays')
+ const pending=Promise.withResolvers(),started=Promise.withResolvers()
+ env.AI.run=()=>{started.resolve();return pending.promise}
+ const reply=ask6('quick','back to arrays: example')
+ await started.promise;await dispatch(interaction('forget'))
+ pending.resolve({response:'Late answer'});await reply
+ assert.equal(row7().payload,null)
+})
+test('Phase 16 · a capped account can still inspect its last six questions and cannot incur another attempt',async()=>{
+ const calls=start7()
+ for(let i=1;i<=7;i++)await ask6('quick','Example number '+i)
+ for(let i=0;i<93;i++)sql.prepare('INSERT INTO asks VALUES (?,?)').run('filler'+i,Date.now())
+ const before=row7()
+ const recap=(await ask6('ask','chat recap')).text
+ assert.doesNotMatch(recap,/Example number 1/)
+ assert.match(recap,/Example number 7[\s\S]+Example number 2/)
+ assert.match((await ask6('quick','recall: number 3')).text,/Reply 3/)
+ assert.match((await ask6('quick','back to number 3: more')).text,/cap reached/)
+ assert.equal(calls.length,7);assert.deepEqual(row7(),before)
+})
+test('Phase 16 · explicit other providers receive only their own prompts and never look up chat',async()=>{
+ const calls=start7()
+ env.GROQ_API_KEY='mock-groq';env.GEMINI_API_KEY='mock-google'
+ await ask6('quick','Example Juniper in Python')
+ const events=simulateApi(e=>e.body.store===false?gemResult():groqResult())
+ await ask6('groq','chat recap')
+ await ask6('code','recall: Python')
+ assert.equal(events.length,2);assert.doesNotMatch(JSON.stringify(events),/Juniper|Reply 1/)
+ assert.equal(calls.length,1);assert.match((await mem7()).text,/1\/6/)
+})
