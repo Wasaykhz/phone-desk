@@ -1,3 +1,4 @@
+import {dashboardCommand,dashboardFetch} from './reports/dashboard.mjs'
 import {internshipSignal,opportunityView,opportunityReply} from './reports/opportunities.mjs'
 import {appendFollowups,markFollowups} from './reports/followups.mjs'
 import {coachIntent,coachReply,profileReply,chatPreferences} from './reports/coach.mjs'
@@ -581,7 +582,11 @@ async function privatePreview(env,n,view,original){
   if(tracker>=0&&details.length+original.length-tracker<1890)return details+'\n\n'+original.slice(tracker)
   return details
 }
-async function command(i,env,session) {
+function webContext(env,origin,n){
+  if(!reportsReady(env)||!hasRoot(env)||![env.OWNER_ID,env.GUILD_ID,env.APP_ID,env.CHANNEL_ID].every(id=>idPattern.test(id||'')))return null
+  return {...coachContext(env,n,null),scope:memoryScope(env),origin,pipelineSchema}
+}
+async function command(i,env,session,origin) {
   const opts=Object.fromEntries((i.data.options||[]).map(x=>[x.name,x.value]));
   const n=Date.now();
   const route=localRoute(i)
@@ -596,6 +601,10 @@ async function command(i,env,session) {
         if(!touched(seen))return null
         const q=typeof opts.request==='string'?opts.request.trim().toLowerCase():''
         if(!/[\r\n\0]/.test(opts.request)&&q.length<=250){
+          if(!route&&(q==='dashboard'||q==='dashboard lock')){
+            const web=webContext(env,origin,n)
+            return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
+          }
           const c=coachContext(env,n,session)
           if(!route&&/^(?:remember(?: |$)|profile help$|clear profile$)/.test(q))return profileReply(c,q)
           if(!route||route==='opportunities'){
@@ -684,10 +693,10 @@ async function command(i,env,session) {
   }
 }
 
-async function complete(i,env) {
+async function complete(i,env,origin) {
   let answer;
   const session=(['desk','reports'].includes(i.data.name)||localRoute(i))?await reportSession(env,Date.now()):null;
-  try {answer=await command(i,env,session);} catch {answer='Could not confirm completion. Check /tasks before retrying.';}
+  try {answer=await command(i,env,session,origin);} catch {answer='Could not confirm completion. Check /tasks before retrying.';}
   if(answer===null)return;
   // Edit only the original ephemeral response. Do not persist or log interaction tokens.
   const url=API+'/webhooks/'+env.APP_ID+'/'+encodeURIComponent(i.token)+'/messages/@original';
@@ -1608,6 +1617,12 @@ async function onReport(env,n){
 
 export default {
   async fetch(request,env,ctx) {
+    const url=new URL(request.url)
+    if(url.pathname==='/dashboard'||url.pathname.startsWith('/dashboard/')){
+      let web=null
+      try{web=webContext(configured(env),url.origin,Date.now())}catch{}
+      return dashboardFetch(request,web)
+    }
     if(request.method==='POST'&&new URL(request.url).pathname==='/report-feed'){
       const response=await ingest(request,env);
       if(response.status===204&&env.PHONE_DESK&&ctx?.waitUntil)
@@ -1632,7 +1647,7 @@ export default {
         i.application_id!==env.APP_ID || i.member?.user?.id!==env.OWNER_ID ||
         i.guild_id!==env.GUILD_ID || i.channel_id!==env.CHANNEL_ID) return ephemeral('Unavailable here.');
     if (i.data.name==='ping') return ephemeral('Pong. Private endpoint is online.');
-    ctx.waitUntil(complete(i,env));
+    ctx.waitUntil(complete(i,env,url.origin));
     return Response.json({type:5,data:{flags:64}});
   },
   async scheduled(_event,env) {

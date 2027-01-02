@@ -1244,3 +1244,210 @@ test('Phase 12 · tracker renders without personal memory or a model and keeps a
  assert.match(await chat10(run,'internships','quick'),/New software internship/)
  assert.equal(sql.prepare('SELECT count(*) n FROM asks').get().n,0)
 })
+
+const webOrigin='https://example.invalid'
+const webCall=(a,path,headers={},method='POST',origin=webOrigin)=>worker.fetch(
+ new Request(origin+'/dashboard'+path,{method,headers:{Origin:origin,'X-Phone-Desk':'1',...headers}}),a.env,{})
+async function webCode(a){
+ const reply=await a.run('dashboard')
+ assert.ok(reply.includes('https://example.invalid/dashboard>'))
+ const value=reply.match(/`([\w-]{32})`/)?.[1]
+ assert.ok(value)
+ return value
+}
+const webLogin=(a,code,extra={})=>webCall(a,'/login',{Authorization:'Bearer '+code,...extra})
+async function signedIn(a){
+ const r=await webLogin(a,await webCode(a))
+ assert.equal(r.status,204)
+ return {Cookie:r.headers.get('Set-Cookie').split(';')[0]}
+}
+test('Phase 13 · public shell has a fresh nonce, no private data, no active third-party resources',async t=>{
+ const a=await flow(t)
+ const page=await webCall(a,'',{},'GET'),other=await webCall(a,'',{},'GET')
+ assert.equal(page.status,200)
+ const html=await page.text(),csp=page.headers.get('Content-Security-Policy')
+ assert.match(page.headers.get('Cache-Control'),/no-store/)
+ assert.match(csp,/frame-ancestors 'none'/)
+ assert.notEqual(csp,other.headers.get('Content-Security-Policy'))
+ const nonce=csp.match(/script-src 'nonce-([\w-]+)'/)[1]
+ assert.ok(html.includes('<style nonce="'+nonce+'">'))
+ assert.ok(html.includes('<script nonce="'+nonce+'">'))
+ assert.doesNotMatch(html,/Recruiter|AI internship|send your CV|<script src|innerHTML|localStorage|sessionStorage|document\.cookie|unsafe-inline/)
+ assert.ok(!html.includes(a.env.DESK_SIGNING_KEY)&&!html.includes(a.env.OWNER_ID))
+ new Function(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1])
+})
+test('Phase 13 · only a signed owner command creates access and interaction replay cannot mint a second code',async t=>{
+ const a=await flow(t)
+ a.env.AI_ENABLED='no'
+ assert.equal(await a.run('dashboard',undefined,'outsider'),'')
+ await chat10(a.run,'dashboard')
+ await a.run('please open dashboard')
+ assert.equal(a.sql.prepare("SELECT name FROM sqlite_master WHERE name='desk_web'").get(),undefined)
+ const requestId='3344556677889900'
+ assert.match(await a.run('dashboard',requestId),/one-time code/)
+ assert.equal(await a.run('dashboard',requestId),'')
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM desk_web').get().n,1)
+ delete a.env.DESK_SIGNING_KEY
+ assert.equal((await webCall(a,'',{},'GET')).status,404)
+ assert.match(await a.run('dashboard'),/unavailable/)
+})
+test('Phase 13 · login requires the original HTTPS origin and a single atomic exchange',async t=>{
+ const a=await flow(t),code=await webCode(a)
+ assert.equal((await webLogin(a,code,{Origin:'https://other.invalid'})).status,403)
+ assert.equal((await webLogin(a,code,{'Sec-Fetch-Site':'cross-site'})).status,403)
+ assert.equal((await webLogin(a,code,{'X-Phone-Desk':''})).status,403)
+ assert.equal((await webCall(a,'/login',{Authorization:'Bearer '+code},'POST','https://other.invalid')).status,401)
+ assert.equal((await webCall(a,'/login',{Authorization:'Bearer '+code},'POST','http://example.invalid')).status,404)
+ assert.equal((await webLogin(a,'a'.repeat(32))).status,401)
+ const responses=await Promise.all([webLogin(a,code),webLogin(a,code)])
+ assert.deepEqual(responses.map(r=>r.status).sort(),[204,401])
+ const cookie=responses.find(r=>r.ok).headers.get('Set-Cookie')
+ assert.match(cookie,/^__Host-desk=[\w-]{32}; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=1800$/)
+ const row=JSON.stringify(a.sql.prepare('SELECT * FROM desk_web').get())
+ assert.ok(!cookie.includes(code)&&!row.includes(code)&&!row.includes(cookie.split(';')[0].split('=')[1]))
+})
+test('Phase 13 · unsupported methods, URL credentials, malformed cookies and cross-site reads fail closed',async t=>{
+ const a=await flow(t),session=await signedIn(a)
+ for(const [path,headers,method,status] of [
+   ['/data',{},'POST',401],['/data',{Cookie:'__Host-desk=bad'},'POST',401],
+   ['/data',session,'GET',404],['/data?code=example',session,'POST',404],['/action',session,'POST',404],
+   ['/data',{...session,Origin:'null'},'POST',403],['/data',{...session,'Sec-Fetch-Site':'same-site'},'POST',403],
+   ['/data',session,'OPTIONS',404],['/logout',{...session,Origin:'https://other.invalid'},'POST',403]
+ ]){
+   const r=await webCall(a,path,headers,method)
+   assert.equal(r.status,status);assert.equal(await r.text(),'')
+   assert.equal(r.headers.get('Access-Control-Allow-Origin'),null)
+ }
+ assert.equal((await webCall(a,'/data',session)).status,200)
+})
+test('Phase 13 · both lifetimes, owner changes, new codes, logout and remote lock invalidate access',async t=>{
+ const a=await flow(t)
+ const code=await webCode(a)
+ const expires=()=>a.sql.exec('UPDATE desk_web SET expires=1')
+ expires();assert.equal((await webLogin(a,code)).status,401)
+ const check=async session=>(await webCall(a,'/data',session)).status
+ const one=await signedIn(a)
+ const owner=a.env.OWNER_ID
+ a.env.OWNER_ID='1000000000000005'
+ assert.equal(await check(one),401)
+ a.env.OWNER_ID=owner
+ const two=await signedIn(a)
+ assert.equal(await check(one),401)
+ expires();assert.equal(await check(two),401)
+ const three=await signedIn(a)
+ await a.run('dashboard lock')
+ assert.equal(await check(three),401)
+ const four=await signedIn(a)
+ const out=await webCall(a,'/logout',four)
+ assert.match(out.headers.get('Set-Cookie'),/Max-Age=0/)
+ assert.equal(await check(four),401)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM desk_web').get().n,0)
+})
+test('Phase 13 · bounded response includes relevant records without message bodies, IDs, keys or private contacts',async t=>{
+ const a=await flow(t)
+ await a.run('ignore 2');await a.run('save 1');await a.run('remind 1 in 30m')
+ await a.push(packet([{...fakeRow(9),kind:'study',domain:'campus.example.org',title:'Quiz deadline',deadline:stampUTC(now+day),summary:'Sensitive text sample',sender:'Fictional Name',address:'sample@campus.example.org'}]))
+ const session=await signedIn(a)
+ const res=await webCall(a,'/data',session)
+ assert.equal(res.status,200);assert.match(res.headers.get('Cache-Control'),/no-store/)
+ const raw=await res.text(),view=JSON.parse(raw)
+ for(const secret of [a.env.DESK_SIGNING_KEY,a.env.OWNER_ID,a.env.REPORTS_DATA_KEY,session.Cookie,id(1001),id(1009)])assert.ok(!raw.includes(secret))
+ assert.doesNotMatch(raw,/Direct question|Recruiter|Sensitive text sample|Fictional Name|send your CV|campus.example|Python is required|payload|thread|sender|address/)
+ assert.deepEqual(view.tracker.map(x=>x.stage),['saved'])
+ assert.equal(view.reminders[0].id,1)
+ assert.equal(view.reports.find(r=>r.title==='Quiz deadline').due,Math.floor((now+day)/60000)*60000)
+ assert.equal(view.reports.find(r=>r.id===1).due,null)
+ assert.equal(view.tasks,null);assert.equal(view.unread,null)
+})
+test('Phase 13 · health reads leave the seven-day start, delivery counters and inbox state unchanged',async t=>{
+ const a=await flow(t)
+ a.sql.exec("INSERT INTO health VALUES('week:start',123),('week:runs',22),('week:dm:1',2),('week:dm:2',-1),('week:partial',3),('week:stale',1),('owner_dm_start',1)")
+ const session=await signedIn(a)
+ const capture=()=>['health','desk_web','report_items','report_events','reminders','opportunities','asks'].map(table=>a.sql.prepare('SELECT * FROM '+table).all())
+ const before=capture()
+ const data=await (await webCall(a,'/data',session)).json()
+ assert.deepEqual(data.week,{start:123,runs:22,stale:1,partial:3,accepted:1})
+ assert.equal(data.briefings,true)
+ assert.deepEqual(capture(),before)
+})
+test('Phase 13 · stale counts are unavailable, fresh zeros stay zero and ignored or expired reports stay hidden',async t=>{
+ const a=await flow(t)
+ a.sql.exec('CREATE TABLE desk_brief(singleton INTEGER,stamp INTEGER,mail TEXT,tasks TEXT)')
+ a.sql.prepare('INSERT INTO desk_brief VALUES(1,?,?,?)').run(now,JSON.stringify({unread:0,checked:0}),JSON.stringify({open:2,late:1,today:0,week:1}))
+ const session=await signedIn(a),data=async()=>await (await webCall(a,'/data',session)).json()
+ const first=await data()
+ assert.equal(first.unread,0);assert.equal(first.tasks.today,0);assert.equal(first.tasks.late,1)
+ a.sql.exec("UPDATE desk_brief SET stamp=1; UPDATE report_items SET expires=1; UPDATE report_events SET partial=1 WHERE ref LIKE 'scan:%'")
+ const second=await data()
+ assert.equal(second.unread,null);assert.equal(second.tasks,null);assert.equal(second.partial,true)
+ assert.deepEqual(second.reports,[])
+})
+test('Phase 13 · corrupted encrypted mail returns no partial snapshot or diagnostic details',async t=>{
+ const a=await flow(t),session=await signedIn(a)
+ a.sql.exec("UPDATE report_items SET payload='broken' WHERE seq=1")
+ const r=await webCall(a,'/data',session)
+ assert.equal(r.status,503);assert.equal(await r.text(),'')
+})
+test('Phase 13 · sample session renders all five views, filters and clears private content on sign-out',async t=>{
+ const a=await flow(t)
+ await a.run('save 1');await a.run('remind 1 in 30m')
+ const session=await signedIn(a)
+ const html=await (await webCall(a,'',{},'GET')).text()
+ // Minimal DOM adapter for the actual bundled client. No network or browser dependency.
+ const nodes=new Map(),events={}
+ function element(tag){
+   return {tag,children:[],selectedIndex:0,value:'',textContent:'',
+     setAttribute(name,value){this[name]=value},append(...items){this.children.push(...items)},
+     prepend(item){this.children.unshift(item)},replaceChildren(...items){this.children=items},
+     focus(){},querySelector(name){return get(name)}}
+ }
+ function get(id){if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id)}
+ const text=node=>node.textContent+node.children.map(text).join('')
+ const document={createElement:element,createElementNS:(_,tag)=>element(tag),getElementById:get,querySelector:get,querySelectorAll:()=>[],
+   addEventListener:(name,fn)=>{events[name]=fn}}
+ const window={scrollTo(){},addEventListener:document.addEventListener}
+ const fetch=async(path,opts)=>{
+   assert.equal(opts.method,'POST');assert.equal(opts.credentials,'same-origin')
+   assert.equal(opts.headers['X-Phone-Desk'],'1')
+   return webCall(a,path.slice('/dashboard'.length),session)
+ }
+ runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1],
+   {document,window,fetch,AbortSignal,setTimeout:()=>1,clearTimeout(){}})
+ await new Promise(resolve=>setImmediate(resolve))
+ for(let i=0;i<25&&!get('gate').hidden;i++)await new Promise(resolve=>setTimeout(resolve,5))
+ assert.equal(get('gate').hidden,true)
+ assert.match(text(get('content')),/Tasks due today.*AI internship/)
+ assert.ok(!get('app').hidden)
+ document.hidden=true;events.visibilitychange()
+ assert.ok(get('app').hidden)
+ document.hidden=false;events.visibilitychange()
+ assert.ok(get('app').hidden)
+ for(let i=0;i<25&&get('app').hidden;i++)await new Promise(resolve=>setTimeout(resolve,5))
+ assert.ok(!get('app').hidden)
+ const buttons=get('nav').children
+ assert.equal(buttons.length,5)
+ buttons[1].onclick();assert.match(text(get('content')),/Dates to verify/)
+ buttons[2].onclick();assert.match(text(get('content')),/3 of 3 reports/)
+ const search=get('content').children[0].children[0]
+ search.value='software';search.oninput();assert.match(text(get('content')),/1 of 3 reports/)
+ buttons[3].onclick();assert.match(text(get('content')),/Application tracker.*AI internship/)
+ buttons[4].onclick();assert.match(text(get('content')),/Seven-day check/)
+ buttons[0].onclick()
+ await get('exit').onclick()
+ assert.equal(text(get('content')),'');assert.equal(get('app').hidden,true)
+ assert.equal((await webCall(a,'/data',session)).status,401)
+})
+
+test('Phase 13 · configured Worker handles partial LinkedIn indexing and missing Tasks independently',async t=>{
+ const a=await flow(t),{OWNER_ID,APP_ID,GUILD_ID,CHANNEL_ID,PUBLIC_KEY}=a.env
+ a.env.PHONE_DESK=JSON.stringify({OWNER_ID,APP_ID,GUILD_ID,CHANNEL_ID,PUBLIC_KEY})
+ a.sql.exec('CREATE TABLE desk_brief(singleton INTEGER,stamp INTEGER,mail TEXT,tasks TEXT)')
+ a.sql.prepare('INSERT INTO desk_brief VALUES(1,?,?,NULL)').run(now,JSON.stringify({unread:4,checked:4,more:false,li:{pending:1}}))
+ const session=await signedIn(a)
+ const data=await (await webCall(a,'/data',session)).json()
+ assert.equal(data.mailPartial,true)
+ assert.equal(data.unread,4)
+ assert.equal(data.tasks,null)
+ await a.run('dashboard lock')
+ assert.equal((await webCall(a,'/data',session)).status,401)
+})

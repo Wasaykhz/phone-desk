@@ -44,6 +44,10 @@ Windows users with the Python launcher can run `py -3 bundle.py . dist/worker.mj
 5. Deploy `dist/worker.mjs` as a module Worker. Set the Discord Interactions Endpoint URL to your HTTPS Worker origin followed by `/discord`. Add the Worker cron schedule `*/5 * * * *`. The scheduled handler verifies the bot and server, then registers missing commands. Check `/health` in your private channel after the next tick.
 6. For optional AI, bind Workers AI as `AI` and set `AI_ENABLED` to `yes` inside `PHONE_DESK`. Keep billing disabled and check your account limits. The optional external model and phone notification keys can stay unset. The application sets attempt caps, which do not measure a provider's remaining quota.
 
+### Dashboard prerequisites
+
+After enabling the reports in step 4, use `/desk request:dashboard` in the owner channel. The existing HTTPS Worker serves the login page at `/dashboard`. The first command creates the session table automatically. The Worker needs the existing Discord configuration, D1, metadata signing key and approved report keys. No separate host, domain, OAuth grant or build tool is required. The page and API must share the same HTTPS origin. Keep the real host and codes out of the repository.
+
 ## 3. Connect read-only Google collectors
 
 Create **two separate private Apps Script projects**. Copy the matching manifest into each. Replace `https://your-worker.example.org` in the private copies of the scripts and inbox manifest with your Worker origin. Leave the paths unchanged. Confirm that the advanced Google services declared in each manifest are enabled.

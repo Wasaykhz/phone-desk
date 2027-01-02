@@ -18,6 +18,7 @@ const help=[
  '**Deadlines** · remind 15 2h before deadline (explicit date, time and PKT or UTC). Use snooze ID in 30m with a /tasks ID.',
  '**Follow-ups** · followups, dismiss 15, followups off, followups on. Only you receive suggestions.',
  '**Daily DMs**  ·  preview, pause or resume. Priority alerts and reminders are separate.',
+ '**Web** · dashboard for a private sign-in code, dashboard lock to revoke it.',
  '**Check**  ·  week, status, why, fixed. For scheduled reminders use /tasks.',
  'Try ask 15 What skills are mentioned? AI selects email lines. It cannot act.',
  'Reports expire seven days after receipt. Drafts stay here. Nothing is sent on your behalf.'

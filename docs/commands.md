@@ -2,6 +2,24 @@
 
 Use the private server channel configured for the bot. Choose a slash command and fill in the named field. For example, choose `/desk` and type `matches` into **request**.
 
+## Personal dashboard
+
+1. Run `/desk request:dashboard` in the configured Discord channel. Only the owner receives the private reply.
+2. Copy the one-time code and open the dashboard link in that reply. Enter the code only on your own HTTPS Worker. A code expires after three minutes.
+3. Sign out when finished. A session ends after 30 minutes. To revoke an unused code or a browser session from Discord, run `/desk request:dashboard lock`. A new code also replaces prior access.
+
+| View | What to check |
+| --- | --- |
+| Overview | Google Tasks due today, unread mail count, reminders and tracked opportunities |
+| Schedule | Timed reminders, explicit email deadlines, earlier dates and dates to verify |
+| Inbox | Search titles or filter the latest 40 retained reports by university, dates, LinkedIn or career |
+| Career | Application stages and recent opportunity mentions from email |
+| Health | Scan times, the latest scheduler tick and the seven-day reliability check |
+
+All times use Pakistan time. Open a report to find its Discord details command. To read the original message, check Gmail. Use Refresh for a new snapshot. Switching away hides the private view. Returning checks access again before showing a fresh snapshot.
+
+Only explicit dates with a time and PKT or UTC zone enter the timed email list. Ambiguous dates and possible changes need review. Filtered messages, older reports, attachments, and work posted only on a university portal may be missing. Check those sources separately. Google Tasks provides counts for the default list.
+
 ## A five-minute review
 
 | Request | What to expect |

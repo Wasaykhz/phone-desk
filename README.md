@@ -24,6 +24,14 @@ At **8 AM and 8 PM Pakistan time**, the assistant looks back 24 hours. It includ
 
 An early version showed zero highlights while I still had unread emails. I changed the briefing to show inbox totals separately from the messages it could summarize. Now I can see when I need to check Gmail myself.
 
+## Open the personal dashboard
+
+Run `/desk request:dashboard` in the private Discord channel. Copy the one-time code, open the link in the private reply and paste the code within three minutes. The [dashboard](reports/screen.mjs) runs on the same Worker as the bot.
+
+Start with **Schedule** to check upcoming reminders and email deadlines. Dates that need verification appear separately. Filter **Inbox** for university reports, review saved applications under **Career**, or check the last successful scans under **Health**. The dashboard is read-only. Use Discord to make changes.
+
+[Dashboard guide](docs/commands.md#personal-dashboard) · [Access controls](reports/dashboard.mjs) · [Data and session limits](docs/privacy.md#dashboard-access)
+
 ## Plan a day from a single question
 
 Ask **“Aaj kya karun?”** to review deadlines, pending reminders and current Google Tasks counts. Use **matches** for an opportunity shortlist, then **why the second one** to see the keywords behind a recommendation and open the original email. These requests run inside the Worker without a model call.

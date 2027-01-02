@@ -2,6 +2,13 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 13 · Personal web dashboard
+
+- Added a phone-friendly, read-only dashboard on the existing Worker with overview, schedule, inbox, career and health views.
+- Added owner-only Discord sign-in codes, one active browser session, sign-out and remote revocation. Codes and cookies stay out of URLs.
+- Separated ambiguous dates from timed deadlines, distinguished unavailable counts from zero and kept the seven-day monitor unchanged.
+- Added synthetic tests for access, expiry, data minimization and the five dashboard views. See the [dashboard guide](docs/commands.md#personal-dashboard).
+
 ## Phase 12 · Internship and opportunity tracking
 
 - Added ranked internship and opportunity lists, an application update view and a paged tracker with stage filters and linked reminders.
