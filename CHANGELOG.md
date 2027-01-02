@@ -2,6 +2,12 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 16 · Returning to earlier conversations
+
+- Review recent questions or recover a saved reply without a model call. English, Roman Urdu and Urdu recap phrases work in general Cloudflare chat.
+- Return to a specific topic using a phrase from a saved question. Ambiguous requests show the matching questions for clarification.
+- Ask a standalone question without including previous messages or preferences, or adding the exchange to saved chat. See the [chat examples](docs/commands.md#continue-a-conversation).
+
 ## Phase 15 · Dashboard access and preference controls
 
 - Check session expiry and device registration from the private Discord channel with `dashboard status`.

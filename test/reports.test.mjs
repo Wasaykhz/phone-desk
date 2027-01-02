@@ -1261,6 +1261,29 @@ async function signedIn(a){
  assert.equal(r.status,204)
  return {Cookie:r.headers.get('Set-Cookie').split(';')[0]}
 }
+test('Phase 16 · app and Discord share general chat without leaking private reports or saved preferences into standalone mode',async t=>{
+ const a=await appFixture(t),calls=[]
+ a.env.AI={run:async(_,opts)=>{calls.push(opts.messages);return {response:'Example reply'}}}
+ await a.run('remember style detailed')
+ await a.run('jobs')
+ await chat10(a.run,'Explain recursion')
+ assert.match(calls[0][0].content,/Preferred style: detailed/)
+ const ask=async value=>(await a.send('chat',value,{mode:'ask'})).text
+ const recap=await ask('chat recap')
+ assert.match(recap,/Explain recursion/);assert.doesNotMatch(recap,/Recruiter|internship|CV/)
+ assert.match(await ask('recall: recursion'),/Example reply/)
+ assert.equal(calls.length,1)
+ await ask('standalone: How does a queue work?')
+ assert.equal(calls[1].length,2)
+ assert.doesNotMatch(JSON.stringify(calls[1]),/recursion|Preferred style|internship|CV/)
+ await ask('back to recursion: give an example')
+ assert.equal(calls[2][1].content,'Explain recursion')
+ assert.match(calls[2][0].content,/Preferred style: detailed/)
+ assert.doesNotMatch(JSON.stringify(calls[2]),/queue|internship|Recruiter|CV/)
+ assert.match(await chat10(a.run,'chat recap'),/give an example/)
+ assert.equal((await a.snapshot()).tracker.length,0)
+})
+
 test('Phase 15 · status shows PKT expiry without minting a code or returning private material',async t=>{
  const a=await flow(t)
  const status=()=>a.run('dashboard status')

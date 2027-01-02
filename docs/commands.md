@@ -126,6 +126,23 @@ Use **profile help** for the supported vocabulary. Choose up to six skills. Lang
 - `/memory action:off` clears all three and pauses storage. Use `/memory action:on` to start again.
 - Deleting memory leaves reminders, saved opportunities, report records and previous Discord messages unchanged.
 
+## Continue a conversation
+
+Use general Chat with Cloudflare Auto or Quick, or type these questions in Discord with `/ask` or `/quick`. If a report is selected in the app, remove its chip first.
+
+| Type this | What happens |
+| --- | --- |
+| `chat recap` | Lists saved questions newest first, with the expiry time in Pakistan. |
+| `recall: binary search` | Shows the saved question and reply. Older text may be shortened. |
+| `back to binary search: show a C example` | Sends the matching exchange, your follow-up and any enabled preferences to Cloudflare. Other exchanges stay out of this request. |
+| `standalone: explain queues` | Asks Cloudflare without previous chat or saved preferences. This exchange stays out of conversation memory. |
+
+Try “Where did we leave off?”, “Hum kya baat kar rahe thay?” or “ہم کیا بات کر رہے تھے؟” for the same recap. To return to a topic, try “wapas loops: asaan example do” or “واپس لوپ: آسان مثال دیں”.
+
+Use a phrase of up to 12 words and 100 characters from a saved question. Matching ignores case and most punctuation. C and C++ are separate terms. A return request searches the question after the prefix in earlier follow-ups. If several questions match, use a longer phrase. If none match, restate your question. A recap, lookup or clarification uses no model attempt.
+
+Only the last six eligible exchanges fit in the shared 24-hour session. Reading memory does not renew it. A successful focused turn follows normal storage limits. Standalone questions still use model quota and can remain visible in the app or Discord. Avoid sensitive information. Use `/forget` to clear saved memory.
+
 ## More commands
 
 | Goal | Command |
