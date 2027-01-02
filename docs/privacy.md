@@ -13,6 +13,7 @@ Phone Desk assumes one owner in one private Discord server. Give the bot a dedic
 ## Memory and deletion
 
 - General chat retains up to six exchanges. The session expires 24 hours after the first saved exchange. Older entries may be shortened.
+- Chat recap and phrase lookup read the same saved exchanges locally and return snippets to the signed-in owner. A focused follow-up uses one matching exchange and enabled preferences. A standalone request sends the question to Cloudflare without history or saved preferences and adds no chat memory. This does not remove the visible message, provider records or quota counters. No additional history store is created.
 - Report follow-ups use separately encrypted list positions and report IDs for up to 24 hours. A new briefing does not replace an active discussion. Use `/desk request:briefing` to open its list.
 - Long-term preferences are optional. Only explicit `/desk` settings from a fixed vocabulary are encrypted in a separate D1 row. These settings persist until cleared. General Cloudflare chat uses them, while external providers and evidence selection do not. Clearing the profile leaves recent chat intact.
 - `/forget` clears both forms of context and long-term preferences. `/memory action:off` also pauses new memory. These controls leave Discord history, reminders, reports, provider records and usage counters alone.
