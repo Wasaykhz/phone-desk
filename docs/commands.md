@@ -98,6 +98,8 @@ The deadline view only matches reminders explicitly linked to that report. Free-
 
 ## Review coursework and compare opportunities
 
+In **Academics**, choose a category and **Review coursework**. Expand a study report and select **Suggest session** for a 15, 30 or 60 minute plan. In **Career → Recent mentions**, choose one opportunity to review or select a second one to compare, then choose **Review fit**. Check the original messages for changes. These local Worker views can update the web report selection for follow-ups. They do not schedule work, change the tracker or submit applications.
+
 Enter these requests in Discord via `/desk`, `/ask` or `/quick`, or in the dashboard’s general Cloudflare chat. Replace example numbers with the report IDs shown beside the titles. These requests run inside Phone Desk even when AI is off.
 
 | Request | What you see |

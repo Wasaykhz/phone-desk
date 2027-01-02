@@ -88,6 +88,8 @@ a,.more{color:var(--teal)}.row,.group .split{border-color:var(--edge)}
 #hero .btn:hover{background:white}
 textarea{font:inherit;resize:vertical;width:100%;border-radius:12px;border:1px solid var(--edge);padding:13px;min-height:100px;margin-top:12px}
 .actions{margin-top:13px;gap:8px}.actions input{flex:1;min-width:135px}
+/* Keep long native option labels within their control in WebKit. */
+.actions .opportunity{contain:paint;flex-basis:100%;text-overflow:ellipsis}
 .actions b{text-transform:capitalize;font-size:13px}.actions select{max-width:100%;flex:1;min-width:120px}
 .stack input,select{max-width:100%}.task{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:500}
 .task input{accent-color:var(--teal);width:18px;height:18px;flex:none}
@@ -468,12 +470,13 @@ function dashboardClient(){
    line.append(label,button('Remove',()=>{if(confirm('Remove this task?'))action('Task','task','remove',{ref:t.id},true)},'quiet'))
    p.append(line)
  }
+ const validReport=id=>Number.isInteger(id)&&id>0&&id<=99999999
  function reportControls(row,id){
    const x=reportBy(id)
    if(!x)return
    const run=(label,v,write=false)=>chip(label,()=>action(label,'report',v,{ref:id},write))
    const line=toolbar(run('Summary','summary'),run('Draft reply','draft'),chip('Remind me',()=>reminder(id)))
-   if(Number.isInteger(id)&&id>0&&id<=99999999)line.append(chip('Thread history',()=>reportPages('Thread #'+id,'thread '+id)))
+   if(validReport(id))line.append(chip('Thread history',()=>reportPages('Thread #'+id,'thread '+id)))
    if(!data.tracker.some(r=>r.id===id))line.append(run('Track','save',true))
    else line.append(chip('In tracker ↗',()=>{trackerStage='';go('Career')}))
    line.append(chip('Ask about this',()=>{selected=id;method='ask';go('Chat')}))
@@ -498,6 +501,13 @@ function dashboardClient(){
    const mode=select('Study mode',[['plan','Make a checklist'],['explain','Explain a concept'],['tests','Suggest test cases'],['review','Review my work']])
    p.append(field,toolbar(mode,primary('Get help',()=>action('Study assistant','study',field.value,{mode:mode.value}))))
    const q=panel('University mail','From your retained reports')
+   const filters=[['','All coursework'],[' assignments','Assignments'],[' exams','Exams'],[' notices','Notices']]
+   const filter=select('Coursework category',filters)
+   filter.onchange=()=>{++view}
+   q.append(toolbar(filter,chip('Review coursework',()=>{
+     const choice=filters[filter.selectedIndex]
+     if(choice)return reportPages(choice[1],'coursework'+choice[0])
+   })))
    const rows=data.reports.filter(x=>x.kind==='study')
    rows.forEach(x=>report(x,q))
    if(!rows.length)empty(q,'No university reports in the latest scan. Check your course portal for other work.')
@@ -874,6 +884,16 @@ function dashboardClient(){
      if(!row.open)return
      row.ontoggle=null
      commands(row,x.id)
+     if(x.kind==='study'&&validReport(x.id)){
+       const durations=[15,30,60]
+       const duration=select('Study minutes for report #'+x.id,durations.map(n=>String(n)+' min'))
+       duration.selectedIndex=1
+       duration.onchange=()=>{++view}
+       row.append(toolbar(duration,chip('Suggest session',()=>{
+         const minutes=durations[duration.selectedIndex]
+         if(minutes)return action('Study plan #'+x.id,'chat','study plan '+x.id+' '+minutes+'m',{mode:'quick'})
+       })))
+     }
    }
    p.append(row)
  }
@@ -1104,6 +1124,26 @@ function dashboardClient(){
    if(reportBy(r.id))row.append(chip('View summary',()=>action('Summary','report','summary',{ref:r.id})))
    board.append(row)
  }
+ function opportunityReview(list,rows){
+   const choices=rows.filter(x=>validReport(x.id)&&!['jobs','interview','application'].includes(x.kind))
+   if(!choices.length)return
+   const labels=choices.map(x=>[''+x.id,'#'+x.id+' · '+x.title])
+   const first=select('Opportunity to review',labels)
+   const second=select('Compare with another opportunity',[['','Review one opportunity'],...labels])
+   first.className=second.className='opportunity'
+   const hint=el('p','meta')
+   hint.setAttribute('role','status')
+   first.onchange=second.onchange=()=>{++view;hint.textContent=''}
+   const review=()=>{
+     const a=choices[first.selectedIndex],b=choices[second.selectedIndex-1]
+     if(!a||second.selectedIndex<0||(second.selectedIndex&&!b))return
+     if(a===b){hint.textContent='Choose two different opportunities.';second.focus();return}
+     return action(b?'Compare opportunities':'Opportunity review','chat',
+       b?'compare '+a.id+' '+b.id:'fit '+a.id,{mode:'quick'})
+   }
+   list.append(el('p','meta','Check one opportunity or compare two against your saved skills. No application is sent.'),
+     toolbar(first,second,chip('Review fit',review)),hint)
+ }
  function career(root){
    const cols=el('div','columns'),board=panel('Application tracker','Update a stage after you take the step yourself.')
    const list=panel('Recent mentions','Includes job digests and application emails.')
@@ -1122,6 +1162,7 @@ function dashboardClient(){
    filter.onchange=()=>{++view;paint()};paint()
    board.append(toolbar(filter,count),result)
    const rows=leads()
+   opportunityReview(list,rows)
    rows.forEach(x=>report(x,list))
    if(!rows.length)empty(list,'No recent career reports.')
    const alias=input('Application nickname','Short nickname',30)
