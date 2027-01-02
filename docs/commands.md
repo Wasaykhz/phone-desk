@@ -12,12 +12,12 @@ Use the private server channel configured for the bot. Choose a slash command an
 
 | View | What you can do |
 | --- | --- |
-| Home | Review upcoming dates and tasks, open a daily plan or start a reminder |
+| Home | Search this snapshot, customize four shortcuts, review upcoming dates or start a reminder |
 | Planner | Add, complete, reopen or delete personal tasks. Schedule, snooze or cancel reminders in PKT. Google Tasks shows counts separately. |
 | Chat | Use Cloudflare chat with short-term context or explicitly select a separate provider. Select a topic shortcut for local recommendations. Dictation only uses supported on-device recognition. |
 | Inbox | Search up to 40 recent reports. Expand a title to summarize, draft, ask about it, track it, set a reminder or hide it. Remove the report chip to resume general chat. |
 | Academics | Review university notices, create a study checklist, get an explanation, suggest tests or review your work |
-| Career | See internship matches, track leads and update a stage manually |
+| Career | See internship matches, filter applications by stage, track leads and update a stage manually |
 | LinkedIn | Review email notices and prepare a message for manual use |
 | Alerts | Manage scheduled briefings, suggestions, urgent Android alerts and generic browser notifications |
 | Health | Inspect check history, task progress, application counts, AI attempts and uptime |
@@ -25,9 +25,13 @@ Use the private server channel configured for the bot. Choose a slash command an
 
 On mobile, use **Home**, **Planner**, **Chat**, **Inbox** and **More**. Browser Back and Forward move between views. Choose **Settings → Appearance → System** to follow the device theme.
 
-Use **Refresh** to check for new data. Switching away hides the app and dismisses open details. Returning requests a fresh snapshot. Inbox filters and separate chat drafts for each report stay in memory for this page session. Other unsaved inputs may reset.
+On **Home**, choose **Search** to find report titles and categories, personal task labels, reminders and tracked applications in the current snapshot. The query stays on this page and clears when you close search or refresh. Opening a result action such as **Summary** can make a request. **Customize** lets you change the order and contents of the four quick actions for this page session. Choose **Reset defaults** and **Save shortcuts** to restore the original set.
 
-In Chat, press Enter to send or Shift+Enter for a new line. Report questions must fit on one line. Use **Latest reply** to catch up after scrolling back. **Retry** resends a failed message in its original context and preserves a different draft. If a reminder save is unconfirmed, check Planner before trying again.
+In **Planner**, **Today** shows remaining timed items through midnight in Pakistan. **Upcoming** starts at the next midnight. **Past due** includes earlier dates and reminders for review. A past time alone cannot tell you if work is incomplete or an alert was missed. Google Tasks provides counts only. The timeline uses the time of the last refresh.
+
+The countdown below the date shows the remaining session time rounded up to the minute. Use **Refresh** to check for new data. Switching away hides the app and dismisses open details. Returning requests a fresh snapshot. Inbox filters and separate chat drafts for each report stay in memory for this page session. Other unsaved inputs may reset.
+
+In Chat, press Enter to send or Shift+Enter for a new line. Report questions must fit on one line. Use **Latest reply** to catch up after scrolling back. **Copy reply** copies the answer, including code fences, to your device clipboard. Clipboard contents may outlast the session. **Retry** resends a failed message in its original context and preserves a different draft. If a reminder save is unconfirmed, check Planner before trying again.
 
 Only explicit dates with a time and PKT or UTC zone enter the timed email list. Verify deadlines against Gmail or your course portal. Only retained reports appear. Attachments, older mail, filtered messages and items available solely in external portals can be missing.
 
