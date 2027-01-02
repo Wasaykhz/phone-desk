@@ -521,11 +521,28 @@ function dashboardClient(){
    }
    const skills=input('Skills','python, sql, git')
    prefs.append(toolbar(skills,chip('Save skills',()=>action('Preferences','profile',skills.value,{mode:'skills'}))),toolbar(read('My profile','profile'),read('Supported skills','profile help')))
+   const clearHelp=()=>{
+     const list=el('ul')
+     for(const field of ['goal','skills','language','style']){
+       const row=el('li')
+       row.append(el('code','','/desk request:clear '+field));list.append(row)
+     }
+     sheet('Clear one preference',el('p','','Run one command in your private Discord channel. These instructions do not change any settings.'),list,
+       el('p','meta','Clearing skills removes the full skill list. Other preferences and recent chat stay intact. Refresh My profile to check.'))
+   }
+   prefs.append(chip('How to clear one preference',clearHelp))
    const memory=panel('Conversation memory','General chat uses up to 6 exchanges over 24 hours. Clearing memory also removes preferences and report selections.')
    const forget=v=>{if(confirm('Clear chat memory, profile and report selections?'))return action('Memory','memory',v,{},true)}
    memory.append(toolbar(info('Check memory','memory'),chip('Enable',()=>action('Memory','memory','on')),chip('Clear',()=>forget('forget')),chip('Clear & pause',()=>forget('off'))))
    const security=panel('Sign-in','Pair a passkey in the first five minutes after login. Your device handles the screen lock. Discord remains available for recovery.')
+   security.append(el('p','','Session ends '+time(data.expires)),
+     el('p','meta','Passkey · '+(data.device.passkey?'registered':'none reported')+' · Browser alerts · '+(data.device.push?'registered':'none reported')),
+     el('p','meta','Sign out ends this session. Registered passkeys and alerts stay active. Turn off browser alerts in Alerts.'))
    security.append(toolbar(data.device.passkey?chip('Remove passkey',()=>{if(confirm('Remove app access for this passkey?'))action('Passkey','passkey','remove',{},true)}):primary('Create passkey',()=>authenticate(true))))
+   security.append(chip('Lost device help',()=>sheet('Lost device',
+     el('p','','From a trusted device, use your private Discord channel.'),
+     el('p','','Use /desk request:dashboard signout to end the session and cancel pending sign-ins while keeping registrations.'),
+     el('p','','Use /desk request:dashboard lock to also remove the app passkey and browser alerts. A screen already open may remain visible until it refreshes or expires.'))))
    const appearance=panel('Appearance')
    const choices=['Light','Dark','System'].map(name=>chip(name,()=>{
      theme(name)
