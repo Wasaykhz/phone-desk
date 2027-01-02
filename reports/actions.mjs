@@ -11,6 +11,7 @@ const help=[
  '**Plan** · plan, matches, why the first one, my reminders. Try “aaj kya karun?”',
  '**Opportunities** · internships, opportunities, updates, pipeline, pipeline applied. Try stage 15 interview or untrack 15.',
  '**Preferences** · profile, profile help, remember goal ai engineering, clear goal, clear profile.',
+ '**Catch up** · catch up, catch up day, thread 15.',
  '**Browse**  ·  today, jobs, pending, saved. Add a page number, e.g. jobs 2.',
  '**Read**  ·  details 15, summary 15, draft 15, deadline 15, who sent #15?, what does #15 require?',
  '**Track**  ·  save 15, applied 15, ignore 15, restore 15. Applied only records your status.',

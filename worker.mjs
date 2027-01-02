@@ -1,3 +1,4 @@
+import {catchupQuery,catchupReply,eligibleForBriefing} from './reports/catchup.mjs'
 import {reviewQuery,reviewReply} from './reports/guidance.mjs'
 import {deadlineQuery,deadlineView} from './reports/deadlines.mjs'
 import {reportTask} from './reports/app.mjs'
@@ -216,6 +217,7 @@ function localRoute(i){
   if(!['ask','quick'].includes(i.data.name))return ''
   const q=i.data.options?.find(o=>o.name==='question')?.value
   if(typeof q!=='string'||q.length>250||/[\r\n\0]/.test(q))return ''
+  if(catchupQuery(q))return 'catchup'
   if(reviewQuery(q))return 'review'
   if(deadlineQuery(q))return 'deadlines'
   if(/^task(?: (?:done|reopen))? #?[0-9]+$/i.test(q.trim()))return 'task-help'
@@ -650,6 +652,8 @@ async function command(i,env,session,origin) {
             return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
           }
           const c=coachContext(env,n,session)
+          const inbox=catchupQuery(q)
+          if(inbox)return await catchupReply(c,inbox)
           const review=reviewQuery(q)
           if(review)return await reviewReply(c,review)
           const dates=deadlineQuery(q)
@@ -1474,7 +1478,7 @@ async function buildOwnerDM(env,n,after){
   };
   const [gmail,li]=await Promise.all([list('gmail'),list('linkedin')]);
   const rows=[...gmail.slice(0,Math.max(3,6-li.length)),...li.slice(0,Math.max(3,6-gmail.length))];
-  const items=(await decryptRows(env,rows,n)).filter(x=>!(/(^|\.)openai\.com$/.test(x.domain)&&/task update/i.test(x.title)));
+  const items=(await decryptRows(env,rows,n)).filter(eligibleForBriefing);
   const gCount=(gmail[0]?.total||0)-(rows.length-items.length);
   const total=gCount+(li[0]?.total||0);
   const scope='Last 24 hours';

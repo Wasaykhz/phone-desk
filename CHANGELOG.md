@@ -2,6 +2,11 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 19 · Catch up between briefings
+
+- Ask what changed since the last accepted private briefing or review email reports from the last 24 hours. Phone Desk groups results by Gmail thread.
+- Open a [thread history](docs/commands.md#catch-up-between-briefings) to check excerpts, differing dates, linked tasks and reminders. These requests work with AI off and leave scheduled deliveries unchanged.
+
 ## Phase 18 · Coursework and opportunity reviews
 
 - Filter campus notices, see linked tasks and reminders, and request a 15, 30 or 60 minute study session for one report.
