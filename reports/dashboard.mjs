@@ -28,6 +28,26 @@ const digest=async(c,kind,value)=>{
 export async function dashboardCommand(c,q){
  if(!c.origin.startsWith('https://'))return 'The dashboard needs the HTTPS Worker address.'
  await c.sql(ddl).run()
+ if(q==='dashboard status'||q==='dashboard signout'){
+   await deviceSetup(c,{schemaOnly:true})
+   if(q==='dashboard signout'){
+     // Invalidate unfinished sign-ins in the same transaction as the web session.
+     await c.batch([
+       c.sql('DELETE FROM desk_web WHERE singleton=1'),
+       c.sql('UPDATE desk_device SET challenge=NULL,until_ms=NULL,enrollment=NULL,handle=CASE WHEN credential IS NULL THEN NULL ELSE handle END WHERE owner=?',c.device)
+     ])
+     return 'Signed out. Any unused code and pending sign-in are cancelled. Passkey and browser alert settings are unchanged. A screen already open may still show old information. Lost a device? Use dashboard lock.'
+   }
+   // Report registration flags only. Never return a code, digest or device identifier.
+   const row=await c.sql(`SELECT w.kind,w.expires,d.credential IS NOT NULL AS paired,
+     d.subscription IS NOT NULL AS subscribed FROM (SELECT 1 AS singleton) AS s
+     LEFT JOIN desk_web w ON w.singleton=s.singleton AND w.expires>?
+     LEFT JOIN desk_device d ON d.singleton=s.singleton AND d.owner=?`,c.n,c.device).first()
+   const access=row.kind==='session'?'Browser session expires ':row.kind==='code'?'Unused code expires ':''
+   return ['**Dashboard access**',access?access+c.pkt(row.expires)+'.':'No active session or unused code.',
+     'Passkey · '+(row.paired?'registered':'none')+' · Browser alerts · '+(row.subscribed?'registered':'none'),
+     'Use dashboard signout to end access for this session. Use dashboard lock for a lost device.'].join('\n')
+ }
  await deviceSetup(c)
  if(q==='dashboard lock'){
    await c.batch([c.sql('DELETE FROM desk_web WHERE singleton=1'),c.sql('DELETE FROM desk_device WHERE singleton=1')])

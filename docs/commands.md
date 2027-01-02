@@ -8,7 +8,9 @@ Use the private server channel configured for the bot. Choose a slash command an
 2. Within five minutes of signing in, choose **Settings → Create passkey**. On mobile, open **More** first. Confirm the device prompt. On future visits choose **Sign in with a passkey**. If this option is unavailable, keep using private Discord codes.
 3. Use the browser’s install option to add Phone Desk to your home screen. The app needs an internet connection. Installation and local dictation depend on browser support.
 4. For optional browser alerts, open **Alerts → Enable alerts**, allow notifications and send a test. Only one browser subscription is active. If you change devices, enable the new browser to replace the earlier subscription.
-5. Sign out when finished. The session expires in 30 minutes. A new sign-in replaces it. Use `/desk request:dashboard lock` in Discord to revoke the session, unused codes, registered passkey and browser subscription. This leaves AgentRing and Discord settings unchanged.
+5. Use `/desk request:dashboard status` to check for an active session or unused code and see its expiry in Pakistan time. Passkey and browser alert registration are listed separately.
+6. To end access remotely, run `/desk request:dashboard signout`. It also cancels an unused code and pending sign-in. You can still sign in again with a registered passkey.
+7. Sign out when finished. The session expires in 30 minutes. A new sign-in replaces it. Use `/desk request:dashboard lock` in Discord to revoke the session, unused codes, registered passkey and browser subscription. This leaves AgentRing and Discord settings unchanged.
 
 | View | What you can do |
 | --- | --- |
@@ -118,6 +120,7 @@ Use one request per setting. Each update replaces just that field. No profile is
 
 Use **profile help** for the supported vocabulary. Choose up to six skills. Language and style apply to generated chat replies. Local command templates stay in English. The **auto** language option asks the model to match the current message.
 
+- Use `/desk request:clear goal`, `clear language`, `clear skills` or `clear style` to remove one field. Clearing skills removes the entire skill list.
 - `/desk request:clear profile` removes long-term settings. Recent exchanges are separate.
 - `/forget` clears long-term preferences, recent chat and report references.
 - `/memory action:off` clears all three and pauses storage. Use `/memory action:on` to start again.

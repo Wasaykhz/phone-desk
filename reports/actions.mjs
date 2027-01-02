@@ -10,7 +10,7 @@ const help=[
  'For a scheduled DM try “second item in the briefing”. Use context to see the current list. Write actions always require an exact report number.',
  '**Plan** · plan, matches, why the first one, my reminders. Try “aaj kya karun?”',
  '**Opportunities** · internships, opportunities, updates, pipeline, pipeline applied. Try stage 15 interview or untrack 15.',
- '**Preferences** · profile, profile help, remember goal ai engineering, remember skills python, sql, clear profile.',
+ '**Preferences** · profile, profile help, remember goal ai engineering, clear goal, clear profile.',
  '**Browse**  ·  today, jobs, pending, saved. Add a page number, e.g. jobs 2.',
  '**Read**  ·  details 15, summary 15, draft 15, deadline 15, who sent #15?, what does #15 require?',
  '**Track**  ·  save 15, applied 15, ignore 15, restore 15. Applied only records your status.',
@@ -18,7 +18,7 @@ const help=[
  '**Deadlines** · remind 15 2h before deadline (explicit date, time and PKT or UTC). Use snooze ID in 30m with a /tasks ID.',
  '**Follow-ups** · followups, dismiss 15, followups off, followups on. Only you receive suggestions.',
  '**Daily DMs**  ·  preview, pause or resume. Priority alerts and reminders are separate.',
- '**Web** · dashboard for a private sign-in code, dashboard lock to revoke it.',
+ '**Web** · dashboard for a code, dashboard status, dashboard signout, dashboard lock for a lost device.',
  '**Check**  ·  week, status, why, fixed. For scheduled reminders use /tasks.',
  'Try ask 15 What skills are mentioned? AI selects email lines. It cannot act.',
  'Reports expire seven days after receipt. Drafts stay here. Nothing is sent on your behalf.'

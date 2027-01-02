@@ -20,7 +20,7 @@ const guide=['**Long-term preferences · opt in**',
  'Use /desk with one exact request. Each setting replaces that field and stays encrypted until cleared.',
  ...Object.entries(choices).map(([k,v])=>'remember '+k+' · '+v.join(' / ')),
  'Example · remember skills python, sql, git (up to six).',
- 'Use profile to review or clear profile to erase. /forget and /memory off clear all memory.',
+ 'Use profile to review. Clear one field with clear goal, clear skills, clear language or clear style. Use clear profile to erase all preferences.',
  'These settings personalize Workers AI chat and local recommendations. No automatic learning from mail.'].join('\n')
 const valid=p=>p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(k=>
  Object.hasOwn(choices,k)&&(k==='skills'?Array.isArray(p.skills)&&p.skills.length>0&&p.skills.length<=6&&p.skills.every(s=>choices.skills.includes(s)):choices[k].includes(p[k])))
@@ -71,6 +71,14 @@ export async function profileReply(c,q){
    const conflict='Memory changed. Review profile before trying again.'
    if(q==='clear profile')return await state.save(null)?'Long-term preferences cleared. Use /forget to also clear recent chat and report context.':conflict
    if(q==='profile')return ['**Your saved preferences**',show(state.p)||'None saved.','Try remember goal ai engineering or profile help. Clear with clear profile.'].join('\n')
+   const fieldToClear=/^clear (goal|skills|language|style)$/.exec(q)?.[1]
+   if(fieldToClear){
+     if(!Object.hasOwn(state.p,fieldToClear))return 'No saved '+fieldToClear+' setting. Nothing changed.'
+     const next={...state.p}
+     delete next[fieldToClear]
+     if(!await state.save(Object.keys(next).length?next:null))return conflict
+     return 'Cleared '+fieldToClear+'. Other preferences and recent chat are unchanged. Use profile to review.'
+   }
    const match=q.match(/^remember (goal|language|style|skills) (.+)$/)
    if(!match)return guide
    const [,field,value]=match

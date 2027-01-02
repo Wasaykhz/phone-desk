@@ -2,6 +2,12 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 15 · Dashboard access and preference controls
+
+- Check session expiry and device registration from the private Discord channel with `dashboard status`.
+- Use `dashboard signout` to end the session and cancel unused sign-in attempts while keeping the passkey and alerts. Use `dashboard lock` if a device is lost.
+- Clear one preference at a time with `clear goal`, `clear skills`, `clear language` or `clear style`. Recent chat and other preferences remain available.
+
 ## Phase 14 · Installable owner app
 
 - Added home, chat, a personal task list, interactive reminders, study assistance, inbox actions, application tracking, LinkedIn notices and notification controls.

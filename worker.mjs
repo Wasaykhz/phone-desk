@@ -215,7 +215,7 @@ function localRoute(i){
   if(opportunityView(q.trim().toLowerCase()))return 'opportunities'
   const intent=coachIntent(q)
   if(intent)return intent
-  if(/^(?:remember (?:goal|language|style|skills)\b|clear profile\b)/i.test(q.trim()))return 'guide'
+  if(/^(?:remember (?:goal|language|style|skills)\b|clear (?:profile|goal|language|style|skills)\b)/i.test(q.trim()))return 'guide'
   if(/^(?:explain the (?:first|second|third) (?:one|report|opportunity)|(?:iski|uski|is ki|us ki) (?:deadline kab hai|location kahan hai)|(?:what is|when is|what's) (?:its|the report's) deadline|(?:pehli|doosri|teesri) wali samjhao|اس کی آخری تاریخ کب ہے)[?.!؟ ]*$/i.test(q.trim()))return 'read'
   return ''
 }
@@ -618,12 +618,12 @@ async function command(i,env,session,origin) {
         if(!touched(seen))return null
         const q=typeof opts.request==='string'?opts.request.trim().toLowerCase():''
         if(!/[\r\n\0]/.test(opts.request)&&q.length<=250){
-          if(!route&&(q==='dashboard'||q==='dashboard lock')){
+          if(!route&&/^dashboard(?: (?:status|signout|lock))?$/.test(q)){
             const web=await webContext(env,origin,n)
             return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
           }
           const c=coachContext(env,n,session)
-          if(!route&&/^(?:remember(?: |$)|profile help$|clear profile$)/.test(q))return profileReply(c,q)
+          if(!route&&/^(?:remember(?: |$)|profile help$|clear (?:profile|goal|language|style|skills)$)/.test(q))return profileReply(c,q)
           if(!route||route==='opportunities'){
             const result=await opportunityReply({...c,pipelineSchema},q)
             if(result!==null)return result
