@@ -1883,12 +1883,7 @@ test('Phase 13 · corrupted encrypted mail returns no partial snapshot or diagno
  const r=await webCall(a,'/data',session)
  assert.equal(r.status,503);assert.equal(await r.text(),'')
 })
-test('Phase 13 · sample session renders original and new views, filters and clears private content on sign-out',async t=>{
- const a=await flow(t)
- await a.run('save 1');await a.run('remind 1 in 30m')
- const session=await signedIn(a)
- a.sql.exec("INSERT INTO health VALUES('week:start',3600000),('week:dm:10800000',3),('week:dm:54000000',-1)")
- const html=await (await webCall(a,'',{},'GET')).text()
+function mountDashboard(html,fetch){
  // Minimal DOM adapter for the actual bundled client. No network or browser dependency.
  const nodes=new Map(),events={}
  function element(tag){
@@ -1902,13 +1897,25 @@ test('Phase 13 · sample session renders original and new views, filters and cle
  const document={createElement:element,createElementNS:(_,tag)=>element(tag),getElementById:get,querySelector:get,querySelectorAll:()=>[],
    addEventListener:(name,fn)=>{events[name]=fn}}
  const window={scrollTo(){},addEventListener:document.addEventListener}
+ get('sheet').showModal=()=>{get('sheet').open=true}
+ get('sheet').close=()=>{get('sheet').open=false}
+ runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1],
+   {document,window,fetch,crypto,confirm:()=>true,AbortSignal,setTimeout:()=>1,clearTimeout(){}})
+ return {get,events,text,document}
+}
+
+test('Phase 13 · sample session renders original and new views, filters and clears private content on sign-out',async t=>{
+ const a=await flow(t)
+ await a.run('save 1');await a.run('remind 1 in 30m')
+ const session=await signedIn(a)
+ a.sql.exec("INSERT INTO health VALUES('week:start',3600000),('week:dm:10800000',3),('week:dm:54000000',-1)")
+ const html=await (await webCall(a,'',{},'GET')).text()
  const fetch=async(path,opts)=>{
    assert.equal(opts.method,'POST');assert.equal(opts.credentials,'same-origin')
    assert.equal(opts.headers['X-Phone-Desk'],'1')
    return webCall(a,path.slice('/dashboard'.length),session)
  }
- runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1],
-   {document,window,fetch,AbortSignal,setTimeout:()=>1,clearTimeout(){}})
+ const {get,events,text,document}=mountDashboard(html,fetch)
  await new Promise(resolve=>setImmediate(resolve))
  for(let i=0;i<25&&!get('gate').hidden;i++)await new Promise(resolve=>setTimeout(resolve,5))
  assert.equal(get('gate').hidden,true)
@@ -2174,4 +2181,210 @@ test('Web app · passkey pairing needs a recent authenticated session and can be
  assert.equal((await a.snapshot()).device.passkey,false)
  a.sql.prepare('UPDATE desk_web SET expires=?').run(now+600000)
  assert.equal((await appRequest(a,a.s,{op:'passkey',value:'enroll'})).status,409)
+})
+
+// Run the shipped client against an authenticated fictional Worker. Individual
+// requests can be delayed or failed without timers, network or real mail.
+async function frontend(t){
+ const a=await appFixture(t)
+ const html=await (await webCall(a,'',{},'GET')).text()
+ const calls=[],responses={}
+ const fetch=(url,opts)=>{
+   const body=opts.body&&JSON.parse(opts.body)
+   const path=url.slice('/dashboard'.length)
+   const op=body?.op||path
+   calls.push(op)
+   if(responses[op])return responses[op](body)
+   return body?appRequest(a,a.s,body):webCall(a,path,a.s)
+ }
+ const {get,events,text,document}=mountDashboard(html,fetch)
+ const all=node=>[node,...node.children.flatMap(all)]
+ const find=predicate=>{
+   const item=all(get('content')).find(predicate)
+   assert.ok(item,'Expected dashboard control')
+   return item
+ }
+ const button=label=>find(x=>x.tag==='button'&&x.textContent===label)
+ const click=label=>button(label).onclick()
+ const go=label=>get('nav').children.find(x=>text(x)===label).onclick()
+ const box=()=>find(x=>x.tag==='textarea')
+ const type=value=>{const input=box();input.value=value;input.oninput()}
+ const visible=()=>text(get('content'))
+ const waitFor=async predicate=>{
+   for(let i=0;i<100&&!predicate();i++)await new Promise(r=>setTimeout(r,5))
+   assert.ok(predicate())
+ }
+ await waitFor(()=>get('gate').hidden)
+ return {a,get,events,document,text,calls,responses,find,button,click,go,box,type,visible,waitFor}
+}
+
+test('Frontend · pending chat allows a task and a confirmed pause clears the last turn',async t=>{
+ const {a,get,calls,responses,go,click,button,type,find,visible,box,waitFor}=await frontend(t)
+ const pending=Promise.withResolvers()
+ responses.chat=()=>pending.promise
+ go('Chat');type('Explain recursion')
+ const sent=click('Send ↑')
+ assert.equal(button('Send ↑').disabled,true)
+ type('unsent next question')
+ go('Planner')
+ find(x=>x['aria-label']==='New task').value='Review notes'
+ click('Add')
+ await waitFor(()=>get('notice').textContent==='Task added.')
+ assert.equal((await a.snapshot()).todos[0].label,'Review notes')
+ go('Settings')
+ const reset=click('Clear & pause')
+ assert.match(get('notice').textContent,/Waiting/)
+ go('Chat')
+ assert.equal(box().disabled,true)
+ pending.resolve(Response.json({text:'Late reply'}))
+ await Promise.all([sent,reset])
+ assert.equal(calls.filter(x=>x==='memory').length,1)
+ assert.match((await a.send('info','memory')).text,/Memory off/)
+ assert.doesNotMatch(visible(),/recursion|Late reply/)
+ assert.equal(box().value,'')
+ assert.equal(button('Send ↑').disabled,false)
+ assert.ok(!get('sheet').open)
+})
+
+test('Frontend · an unconfirmed reset preserves drafts and a failed chat cannot cancel a reset',async t=>{
+ const {get,responses,go,click,type,box,text,calls}=await frontend(t)
+ go('Chat');type('Keep this draft');go('Settings')
+ responses.memory=()=>Response.json({text:'Memory change unconfirmed.'})
+ await click('Clear')
+ assert.match(text(get('body')),/unconfirmed/)
+ go('Chat');assert.equal(box().value,'Keep this draft')
+ const pending=Promise.withResolvers()
+ responses.chat=()=>pending.promise
+ delete responses.memory
+ const sent=click('Send ↑')
+ go('Settings')
+ const reset=click('Clear')
+ pending.reject(Error('Offline'))
+ await Promise.all([sent,reset])
+ assert.equal(calls.filter(x=>x==='memory').length,2)
+ go('Chat');assert.equal(box().value,'')
+})
+
+test('Frontend · shortcuts and report context preserve separate drafts and literal code',async t=>{
+ const {go,click,type,box,responses,visible,find}=await frontend(t)
+ const code='2 ** 3 and `value`'
+ responses.chat=()=>Response.json({text:code})
+ go('Chat');type('General draft')
+ await click('Plan')
+ assert.equal(box().value,'General draft')
+ go('Inbox');click('Ask about this')
+ assert.equal(box().value,'')
+ type('Report draft')
+ const unpin=find(x=>x.tag==='button'&&x.textContent.startsWith('Report #'))
+ unpin.onclick()
+ assert.equal(box().value,'General draft')
+ go('Inbox');click('Ask about this')
+ assert.equal(box().value,'Report draft')
+ click(unpin.textContent)
+ type(code);await click('Send ↑')
+ assert.equal(visible().split(code).length-1,3)
+})
+
+test('Frontend · both sign-in methods wait for logout and a pending code submission',async t=>{
+ const {get,responses,calls}=await frontend(t)
+ const signedOut=Promise.withResolvers(),login=Promise.withResolvers()
+ responses['/logout']=()=>signedOut.promise
+ responses['/login']=()=>login.promise
+ const controls=[get('pass'),get('unlock'),get('access').querySelector('[type=submit]')]
+ const enter=()=>{
+   get('pass').value='x'.repeat(32)
+   return get('access').onsubmit({preventDefault(){}})
+ }
+ const leaving=get('exit').onclick()
+ assert.ok(controls.every(b=>b.disabled))
+ await enter()
+ assert.equal(calls.includes('/login'),false)
+ signedOut.resolve(new Response(null,{status:204}))
+ await leaving
+ assert.ok(controls.every(b=>!b.disabled))
+ const first=enter()
+ await enter()
+ assert.equal(calls.filter(x=>x==='/login').length,1)
+ login.resolve(new Response(null,{status:401}))
+ await first
+ assert.ok(controls.every(b=>!b.disabled))
+ assert.equal(get('pass').value,'')
+ assert.match(get('message').textContent,/invalid or expired/)
+})
+
+test('Frontend · a failed send restores its draft without overwriting newer input',async t=>{
+ const {go,click,type,box,responses}=await frontend(t)
+ responses.chat=()=>new Response(null,{status:503})
+ go('Chat');type('First draft')
+ await click('Send ↑')
+ assert.equal(box().value,'First draft')
+ const request=click('Send ↑')
+ type('Second draft')
+ await request
+ assert.equal(box().value,'Second draft')
+})
+
+test('Frontend · stale success and failure dialogs cannot interrupt another view',async t=>{
+ const {go,click,responses,get}=await frontend(t)
+ for(const status of [200,503]){
+   const pending=Promise.withResolvers()
+   responses.report=()=>pending.promise
+   go('Inbox')
+   const action=click('Summary')
+   go('Planner');go('Inbox')
+   pending.resolve(Response.json({text:'Old result'},{status}))
+   await action
+   assert.ok(!get('sheet').open)
+   assert.equal(get('notice').textContent,'')
+ }
+})
+
+test('Frontend · refresh failure retains chat and write receipt, resume requires revalidation',async t=>{
+ const {go,click,type,box,responses,get,find,events,document,waitFor,calls}=await frontend(t)
+ go('Chat');type('Study plan')
+ responses['/data']=()=>new Response(null,{status:503})
+ await get('refresh').onclick()
+ assert.equal(get('stale').hidden,false)
+ assert.equal(box().value,'Study plan')
+ go('Planner')
+ find(x=>x['aria-label']==='New task').value='Read notes'
+ click('Add')
+ await waitFor(()=>get('notice').textContent==='Task added.')
+ assert.equal(get('stale').hidden,false)
+ go('Chat')
+ document.hidden=true;events.visibilitychange()
+ document.hidden=false;events.visibilitychange()
+ await waitFor(()=>get('reconnect').hidden===false)
+ assert.equal(get('app').hidden,true)
+ delete responses['/data']
+ await get('retry').onclick()
+ assert.equal(get('app').hidden,false)
+ assert.equal(get('stale').hidden,true)
+ assert.equal(box().value,'Study plan')
+ assert.equal(calls.filter(x=>x==='todo').length,1)
+ responses['/data']=()=>new Response(null,{status:401})
+ await get('refresh').onclick()
+ assert.equal(get('app').hidden,true)
+ assert.equal(get('content').children.length,0)
+ assert.equal(get('gate').hidden,false)
+})
+
+test('Frontend · sign-out cancels a queued reset and ignores a previous session’s late 401',async t=>{
+ const {go,click,type,responses,get,calls,box}=await frontend(t)
+ const pending=Promise.withResolvers()
+ responses.chat=()=>pending.promise
+ responses['/logout']=()=>new Response(null,{status:204})
+ go('Chat');type('Old question')
+ const sent=click('Send ↑')
+ go('Settings')
+ const reset=click('Clear & pause')
+ await get('exit').onclick()
+ // Simulate a freshly authenticated browser while the old response is in flight.
+ await get('refresh').onclick()
+ go('Chat');type('New draft')
+ pending.resolve(new Response(null,{status:401}))
+ await Promise.all([sent,reset])
+ assert.equal(calls.includes('memory'),false)
+ assert.equal(get('app').hidden,false)
+ assert.equal(box().value,'New draft')
 })
