@@ -2138,3 +2138,42 @@ test('Frontend · closing search prevents a late summary from appearing on Home'
  assert.ok(!get('sheet').open)
  assert.equal(get('notice').textContent,'')
 })
+
+test('Frontend · summary cards show the requested timeline and tracker despite previous filters',async t=>{
+ const {go,click,button,find,text}=await frontend(t)
+ const card=title=>find(x=>x.className==='stat'&&text(x).startsWith(title)).onclick()
+ go('Planner');click('Past due');go('Home')
+ card('Tasks due today')
+ assert.equal(button('Today')['aria-pressed'],'true')
+ go('Home');card('Reminders')
+ assert.equal(button('All dates')['aria-pressed'],'true')
+ go('Career')
+ const stage=()=>find(x=>x['aria-label']==='Filter by stage')
+ stage().value='offer';stage().onchange()
+ go('Home');card('Tracked')
+ assert.equal(stage().value,'')
+})
+
+test('Frontend · changing search or tracker results dismisses pending reads',async t=>{
+ const {a,get,go,click,expand,find,responses}=await frontend(t)
+ const d=await a.snapshot()
+ d.tracker=[{id:d.reports[0].id,stage:'saved',changed:d.now}]
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick()
+ for(const search of [true,false]){
+   const pending=Promise.withResolvers()
+   responses.report=()=>pending.promise
+   if(search)click('Search')
+   else go('Career')
+   const input=find(x=>search?x.type==='search':x['aria-label']==='Filter by stage')
+   if(search){input.value='#'+d.reports[0].id;input.oninput();expand()}
+   const read=click(search?'Summary':'View summary')
+   input.value='offer'
+   if(search)input.oninput()
+   else input.onchange()
+   pending.resolve(Response.json({text:'Stale result'}))
+   await read
+   assert.ok(!get('sheet').open)
+   assert.equal(get('notice').textContent,'')
+ }
+})

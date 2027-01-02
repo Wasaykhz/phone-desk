@@ -800,25 +800,25 @@ function dashboardClient(){
  }
  const leads=()=>data.reports.filter(x=>x.intern||['interview','application','opportunity','jobs','project'].includes(x.kind))
  function summary(root){
+   const openTimeline=name=>{
+     timeline=name;go('Planner')
+     const target=document.querySelector('.timeline')
+     target.focus();target.scrollIntoView?.({block:'start'})
+   }
    const cards=el('div','cards')
    for(const [title,value,detail,target] of [
-     ['Tasks due today',data.tasks?.today,data.tasks?.late!=null?data.tasks.late+' overdue':'Counts unavailable','Planner'],
-     ['Unread in Gmail',data.unread,data.unread==null?'Count unavailable':data.mailPartial?'Partial scan':'Inbox count','Inbox'],
-     ['Reminders',data.reminders.filter(r=>r.state==='pending').length,'Pending alerts','Planner'],
-     ['Tracked',data.tracker.length,data.tracker.filter(r=>r.stage==='interview').length+' at interview stage','Career']
+     ['Tasks due today',data.tasks?.today,data.tasks?.late!=null?data.tasks.late+' overdue':'Counts unavailable',()=>openTimeline('Today')],
+     ['Unread in Gmail',data.unread,data.unread==null?'Count unavailable':data.mailPartial?'Partial scan':'Inbox count',()=>go('Inbox')],
+     ['Reminders',data.reminders.filter(r=>r.state==='pending').length,'Pending alerts',()=>openTimeline('All dates')],
+     ['Tracked',data.tracker.length,data.tracker.filter(r=>r.stage==='interview').length+' at interview stage',()=>{trackerStage='';go('Career')}]
    ]){
-     const b=button('',()=>go(target),'stat')
+     const b=button('',target,'stat')
      b.append(el('span','',title+' ↗'),el('b','',number(value)),el('small','',detail));cards.append(b)
    }
    const cols=el('div','columns'),left=el('div','stack'),right=el('div','stack')
    const upcoming=panel('Up next','Reminders and dated reports · earliest first')
    const list=agenda()
    events(upcoming,list.filter(x=>x.due>=data.now).slice(0,4))
-   const openTimeline=name=>{
-     timeline=name;go('Planner')
-     const target=document.querySelector('.timeline')
-     target.focus();target.scrollIntoView?.({block:'start'})
-   }
    const scheduleLinks=toolbar(chip('View schedule →',()=>openTimeline('All dates')))
    if(list.some(x=>x.due<data.now)||data.tasks?.late)scheduleLinks.append(chip('Review past due →',()=>openTimeline('Past due')))
    upcoming.append(scheduleLinks)
@@ -897,6 +897,7 @@ function dashboardClient(){
    root.replaceChildren(pane);query.focus()
    const reminders=agenda().filter(r=>r.handle)
    query.oninput=()=>{
+     ++view // Discard replies for results removed by the new query.
      const term=query.value.trim().toLowerCase()
      results.replaceChildren();count.textContent=''
      if(!term)return
@@ -994,7 +995,7 @@ function dashboardClient(){
      for(const r of matches)trackerRow(result,r)
      if(!matches.length)empty(result,data.tracker.length?'No applications at this stage.':'Open a lead and select Track, or add a short nickname below.')
    }
-   filter.onchange=paint;paint()
+   filter.onchange=()=>{++view;paint()};paint()
    board.append(toolbar(filter,count),result)
    const rows=leads()
    rows.forEach(x=>report(x,list))
