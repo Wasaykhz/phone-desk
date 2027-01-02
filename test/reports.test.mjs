@@ -1883,7 +1883,7 @@ test('Phase 13 · corrupted encrypted mail returns no partial snapshot or diagno
  const r=await webCall(a,'/data',session)
  assert.equal(r.status,503);assert.equal(await r.text(),'')
 })
-function mountDashboard(html,fetch){
+function mountDashboard(html,fetch,extras={}){
  // Minimal DOM adapter for the actual bundled client. No network or browser dependency.
  const nodes=new Map(),events={}
  function element(tag){
@@ -1904,7 +1904,7 @@ function mountDashboard(html,fetch){
  get('sheet').showModal=()=>{get('sheet').open=true}
  get('sheet').close=()=>{get('sheet').open=false}
  runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1],
-   {document,window,fetch,crypto,confirm:()=>true,AbortSignal,setTimeout:()=>1,clearTimeout(){}})
+   {document,window,fetch,crypto,confirm:()=>true,AbortSignal,setTimeout:()=>1,clearTimeout(){},...extras})
  return {get,events,text,document,history,media}
 }
 
@@ -2190,7 +2190,7 @@ test('Web app · passkey pairing needs a recent authenticated session and can be
 
 // Run the shipped client against an authenticated fictional Worker. Individual
 // requests can be delayed or failed without timers, network or real mail.
-async function frontend(t){
+async function frontend(t,extras){
  const a=await appFixture(t)
  const html=await (await webCall(a,'',{},'GET')).text()
  const calls=[],responses={}
@@ -2202,7 +2202,7 @@ async function frontend(t){
    if(responses[op])return responses[op](body)
    return body?appRequest(a,a.s,body):webCall(a,path,a.s)
  }
- const {get,events,text,document,history,media}=mountDashboard(html,fetch)
+ const {get,events,text,document,history,media}=mountDashboard(html,fetch,extras)
  const all=node=>[node,...node.children.flatMap(all)]
  const find=predicate=>{
    const item=all(get('content')).find(predicate)
@@ -2541,4 +2541,187 @@ test('Frontend · invalid and unconfirmed reminders preserve the form for correc
  await save()
  assert.equal(get('sheet').open,false)
  assert.match(get('notice').textContent,/Reminder saved for/)
+})
+
+test('Frontend · Home search uses only snapshot fields and discards the query on close',async t=>{
+ const {a,get,responses,click,calls,history,find,visible,expand}=await frontend(t)
+ const d=await a.snapshot()
+ d.reports=[{...d.reports[0],title:'Orchid <example>'}]
+ d.todos=[{id:'a',label:'Read orchid notes',done:false}]
+ d.reminders=[{handle:'b',label:'Review orchid',due:d.now+60000,state:'pending'}]
+ d.tracker=[{alias:'Orchid project',stage:'saved',changed:d.now}]
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick()
+ const before=calls.length
+ click('Search')
+ const query=find(x=>x.type==='search')
+ query.value=' ORCHID ';query.oninput()
+ assert.match(visible(),/4 results.*Reports.*Orchid <example>.*Tasks.*Read orchid notes.*Reminders.*Review orchid.*Applications.*Orchid project/)
+ assert.doesNotMatch(visible(),/Ask about this/)
+ expand();assert.match(visible(),/Ask about this/)
+ query.value='nonexistent';query.oninput()
+ assert.match(visible(),/No matches/)
+ assert.doesNotMatch(visible(),/orchid/i)
+ assert.equal(calls.length,before)
+ assert.doesNotMatch(JSON.stringify(history),/orchid|nonexistent/i)
+ click('Close search');click('Search')
+ assert.equal(find(x=>x.type==='search').value,'')
+})
+
+test('Frontend · Planner groups dates at PKT midnight and separates past times from upcoming work',async t=>{
+ const {a,get,responses,click,visible,button}=await frontend(t)
+ const d=await a.snapshot()
+ d.now=Date.UTC(2026,0,2,18,58);d.expires=d.now+1800000
+ d.tasks={late:2,today:4}
+ d.reminders=[[-1,'Earlier'],[0,'Right now'],[119999,'Tonight'],[120000,'Tomorrow']].map(([offset,label],i)=>
+   ({handle:String(i+1),state:'pending',due:d.now+offset,label}))
+ d.reports=[]
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick()
+ assert.doesNotMatch(visible(),/Earlier/)
+ click('Review past due →')
+ assert.equal(button('Past due')['aria-pressed'],'true')
+ assert.match(visible(),/Google Tasks · 2 .*Earlier/)
+ assert.doesNotMatch(visible(),/Tonight|Tomorrow|Right now/)
+ click('Today')
+ assert.match(visible(),/Google Tasks · 4 .*Right now.*Tonight/)
+ assert.doesNotMatch(visible(),/Tomorrow|Earlier/)
+ click('Upcoming')
+ assert.match(visible(),/Tomorrow/)
+ assert.doesNotMatch(visible(),/Tonight|Right now/)
+ click('All dates')
+ assert.match(visible(),/Right now.*Tonight.*Tomorrow.*Earlier/)
+})
+
+test('Frontend · stage filter handles nicknames, retained reports, empty stages and session reset',async t=>{
+ const {a,get,go,responses,visible,find}=await frontend(t)
+ const d=await a.snapshot()
+ d.tracker=[{alias:'Project Alpha',stage:'interview',changed:d.now},{id:d.reports[0].id,stage:'saved',changed:d.now}]
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick();go('Career')
+ const filter=()=>find(x=>x['aria-label']==='Filter by stage')
+ filter().value='saved';filter().onchange()
+ assert.match(visible(),/1 of 2 applications.*View summary/)
+ assert.doesNotMatch(visible(),/Project Alpha/)
+ filter().value='offer';filter().onchange()
+ assert.match(visible(),/No applications at this stage/)
+ await get('refresh').onclick()
+ assert.equal(filter().value,'offer')
+ responses['/logout']=()=>new Response(null,{status:204})
+ await get('exit').onclick();await get('refresh').onclick();go('Career')
+ assert.equal(filter().value,'')
+ assert.match(visible(),/2 of 2 applications.*Project Alpha/)
+})
+
+test('Frontend · shortcuts require unique choices and reset after sign-out',async t=>{
+ const {click,get,responses,go,visible}=await frontend(t)
+ click('Customize')
+ const form=get('body').children[0]
+ const first=form.children[1].children[0]
+ const save=form.children.at(-1).children[0].onclick
+ first.value='Set reminder';save()
+ assert.match(get('sheetStatus').textContent,/different action/)
+ first.value='Daily plan';save()
+ assert.equal(get('sheet').open,false)
+ go('Chat');go('Home')
+ assert.match(visible(),/Daily plan/)
+ assert.doesNotMatch(visible(),/Ask Phone Desk/)
+ responses['/logout']=()=>new Response(null,{status:204})
+ await get('exit').onclick();await get('refresh').onclick()
+ assert.match(visible(),/Ask Phone Desk/)
+})
+
+test('Frontend · chat copies the complete reply on request with a clipboard fallback',async t=>{
+ const copied=[],clipboard={writeText:v=>copied.push(v)}
+ const {go,click,responses,type,visible}=await frontend(t,{navigator:{clipboard}})
+ const reply='Example\n```js\nconst x = 2 ** 3\n```'
+ responses.chat=()=>Response.json({text:reply})
+ go('Chat');type('Question');await click('Send ↑')
+ assert.deepEqual(copied,[])
+ await click('Copy reply')
+ assert.deepEqual(copied,[reply])
+ clipboard.writeText=async()=>{throw Error('Denied')}
+ go('Home');go('Chat');await click('Copy reply')
+ assert.match(visible(),/Select text to copy/)
+})
+
+test('Frontend · the minute countdown runs separately from expiry and clears with the session',async t=>{
+ let elapsed=0
+ const timers=new Map()
+ const {get,a,responses}=await frontend(t,{
+   Date:class extends Date{static now(){return elapsed}},
+   setTimeout(fn,delay){timers.set(fn,delay);return fn},clearTimeout(fn){timers.delete(fn)}
+ })
+ const snapshot=await a.snapshot()
+ const left=29*60000+17000
+ responses['/data']=()=>Response.json({...snapshot,expires:snapshot.now+left})
+ await get('refresh').onclick()
+ assert.equal(get('remaining').textContent,'30 min left')
+ assert.equal(timers.size,2)
+ const tick=[...timers.keys()].find(fn=>timers.get(fn)<=60000)
+ const expire=[...timers.keys()].find(fn=>timers.get(fn)===left)
+ assert.equal(timers.get(tick),left-29*60000)
+ elapsed=25*60000;tick()
+ assert.equal(get('remaining').textContent,'5 min left')
+ assert.equal(get('remaining').className,'soon')
+ assert.equal(timers.get(expire),left)
+ elapsed=30*60000;expire()
+ assert.equal(timers.size,0)
+ assert.equal(get('remaining').textContent,'')
+ assert.equal(get('app').hidden,true)
+})
+
+test('Frontend · closing search prevents a late summary from appearing on Home',async t=>{
+ const {get,click,find,expand,responses,a}=await frontend(t)
+ const d=await a.snapshot(),pending=Promise.withResolvers()
+ responses.report=()=>pending.promise
+ click('Search')
+ const query=find(x=>x.type==='search')
+ query.value='#'+d.reports[0].id;query.oninput()
+ expand()
+ const read=click('Summary')
+ click('Close search')
+ pending.resolve(Response.json({text:'Delayed summary'}))
+ await read
+ assert.ok(!get('sheet').open)
+ assert.equal(get('notice').textContent,'')
+})
+
+test('Frontend · summary cards show the requested timeline and tracker despite previous filters',async t=>{
+ const {go,click,button,find,text}=await frontend(t)
+ const card=title=>find(x=>x.className==='stat'&&text(x).startsWith(title)).onclick()
+ go('Planner');click('Past due');go('Home')
+ card('Tasks due today')
+ assert.equal(button('Today')['aria-pressed'],'true')
+ go('Home');card('Reminders')
+ assert.equal(button('All dates')['aria-pressed'],'true')
+ go('Career')
+ const stage=()=>find(x=>x['aria-label']==='Filter by stage')
+ stage().value='offer';stage().onchange()
+ go('Home');card('Tracked')
+ assert.equal(stage().value,'')
+})
+
+test('Frontend · changing search or tracker results dismisses pending reads',async t=>{
+ const {a,get,go,click,expand,find,responses}=await frontend(t)
+ const d=await a.snapshot()
+ d.tracker=[{id:d.reports[0].id,stage:'saved',changed:d.now}]
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick()
+ for(const search of [true,false]){
+   const pending=Promise.withResolvers()
+   responses.report=()=>pending.promise
+   if(search)click('Search')
+   else go('Career')
+   const input=find(x=>search?x.type==='search':x['aria-label']==='Filter by stage')
+   if(search){input.value='#'+d.reports[0].id;input.oninput();expand()}
+   const read=click(search?'Summary':'View summary')
+   input.value='offer'
+   if(search)input.oninput()
+   else input.onchange()
+   pending.resolve(Response.json({text:'Stale result'}))
+   await read
+   assert.ok(!get('sheet').open)
+   assert.equal(get('notice').textContent,'')
+ }
 })

@@ -69,6 +69,13 @@ a,.more{color:var(--teal)}.row,.group .split{border-color:var(--edge)}
 .title p:empty{display:none}#heading{outline:none}
 .quick{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:12px 18px;margin-bottom:16px}
 .quick h2{font-size:15px;margin:0}.quick .actions{margin:0;flex:1}
+.quick .split{gap:14px}.quick .quiet{padding:0 3px}
+#app:has(.find) #hero{display:none}
+#remaining{display:block;font-size:12px;font-weight:500}#remaining.soon{color:var(--teal);font-weight:750}
+.find .tools{margin:12px 0 0}.find h3{margin:20px 0 4px}.find .row{margin-top:0}
+.timeline .actions{margin-top:12px}.timeline{scroll-margin-top:14px}.timeline h3{margin-top:16px}
+#sheet .stack label{margin:0}#sheet .stack label select{display:block;width:100%;margin-top:4px}
+.task span,.task s{overflow-wrap:anywhere}.task{min-width:0}
 .row summary,.task,.more,.quiet{min-height:40px}
 .row summary{align-items:center}
 #sheetStatus:not(:empty){margin-top:12px;background:var(--raised);padding:10px;border-radius:8px}
@@ -131,7 +138,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
  form{padding:28px 25px 32px}form h1{font-size:29px}#gate{padding:15px}
 }
 @media(max-width:560px){
- .quick .actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;flex:auto}
+ .quick .split{width:100%}.timeline>.actions{display:grid;grid-template-columns:1fr 1fr}.quick .actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;flex:auto}
  .quick .btn,.topics .btn{font-size:13px;padding:6px}
  .stat span,.stat small{font-size:12px}.cards{gap:9px}.btn{padding:9px 12px}
  .art{padding:16px 20px}form{padding:25px 20px}
@@ -171,7 +178,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
 <div id="reconnect" role="main" class="panel" hidden><h1>Reconnect</h1><p role="status">Could not verify your session. Reconnect to continue.</p><button class="btn" id="retry">Retry</button><button class="btn" id="leave">Sign out</button></div>
 <div id="app" hidden><aside><div class="brand">Phone Desk</div><nav aria-label="Dashboard" class="menu"></nav>
 <div class="sidefoot"><b>Private session</b>Owner access<br>Pakistan time · UTC+5</div></aside>
-<main><header class="split"><span id="date" class="meta"></span><div class="inline"><button hidden class="btn" id="install">Install</button><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
+<main><header class="split"><div class="meta"><span id="date"></span><span id="remaining" role="timer" aria-label="Session time remaining"></span></div><div class="inline"><button hidden class="btn" id="install">Install</button><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
 <div class="title"><h1 tabindex="-1" id="heading"></h1><p id="subtitle"></p></div>
 <div id="notice" role="status"></div>
 <div id="stale" role="status" class="alert" hidden>Refresh failed. Showing the last snapshot. Use Refresh to try again.</div>
@@ -231,7 +238,9 @@ function dashboardClient(){
  const secondary=Object.keys(sections).filter(name=>name!=='More'&&!primaryTabs.includes(name))
  const mobile=window.matchMedia?.('(max-width:820px)')
  let data=null,tab='Home',timer,deadline=0,version=0,updateChat=null
- let inboxQuery='',inboxCategory=0
+ let inboxQuery='',inboxCategory=0,trackerStage='',timeline='All dates',clock
+ const defaultActions=['Ask Phone Desk','Set reminder','My briefing','Follow-ups']
+ let pinned=defaultActions
  const nav=document.querySelector('nav'),links=new Map()
  const button=(label,fn,cls='more')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b}
  function markPage(){
@@ -368,10 +377,7 @@ function dashboardClient(){
        const draftText=compact(r.text).split('\n\n')[2]
        if(draftText)answer.append(el('p','meta','Copy text copies the reply only.'))
      }
-     const copy=chip('Copy text',async()=>{
-       try{await navigator.clipboard.writeText(value==='draft'&&op==='report'?compact(r.text).split('\n\n')[2]||compact(r.text):compact(r.text));copy.textContent='Copied'}
-       catch{copy.textContent='Select text to copy'}
-     })
+     const copy=copyButton('Copy text',value==='draft'&&op==='report'?compact(r.text).split('\n\n')[2]||compact(r.text):compact(r.text))
      const controls=toolbar(copy)
      if(other.ref&&(['summary','draft'].includes(value)||op==='question'))controls.append(chip('Remind me',()=>reminder(other.ref)))
      if(value==='ignore')controls.append(chip('Undo',()=>action('Restore','report','restore',{ref:other.ref},true)))
@@ -431,15 +437,16 @@ function dashboardClient(){
    const add=()=>{if(field.value.trim())action('Task','todo',field.value.trim(),{},true)}
    field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()}
    p.append(toolbar(field,primary('Add',add)))
-   for(const t of data.todos){
-     const line=el('div','row split')
-     const check=el('input');check.type='checkbox';check.checked=t.done
-     check.onchange=()=>{check.checked=t.done;action('Task','task',t.done?'open':'done',{ref:t.id},true)}
-     const label=el('label','task');label.append(check,el(t.done?'s':'span','',t.label))
-     line.append(label,button('Remove',()=>{if(confirm('Remove this task?'))action('Task','task','remove',{ref:t.id},true)},'quiet'))
-     p.append(line)
-   }
+   for(const t of data.todos)taskRow(p,t)
    return p
+ }
+ function taskRow(p,t){
+   const line=el('div','row split')
+   const check=el('input');check.type='checkbox';check.checked=t.done
+   check.onchange=()=>{check.checked=t.done;action('Task','task',t.done?'open':'done',{ref:t.id},true)}
+   const label=el('label','task');label.append(check,el(t.done?'s':'span','',t.label))
+   line.append(label,button('Remove',()=>{if(confirm('Remove this task?'))action('Task','task','remove',{ref:t.id},true)},'quiet'))
+   p.append(line)
  }
  function reportControls(row,id){
    const x=reportBy(id)
@@ -447,13 +454,15 @@ function dashboardClient(){
    const run=(label,v,write=false)=>chip(label,()=>action(label,'report',v,{ref:id},write))
    const line=toolbar(run('Summary','summary'),run('Draft reply','draft'),chip('Remind me',()=>reminder(id)))
    if(!data.tracker.some(r=>r.id===id))line.append(run('Track','save',true))
-   else line.append(chip('In tracker ↗',()=>go('Career')))
+   else line.append(chip('In tracker ↗',()=>{trackerStage='';go('Career')}))
    line.append(chip('Ask about this',()=>{selected=id;method='ask';go('Chat')}))
    line.append(chip('Hide',()=>{if(confirm('Hide this report from active lists? Existing reminders will stay.'))action('Hide report','report','ignore',{ref:id},true)}))
    row.append(line)
  }
+ const stages=['saved','applied','interview','offer','closed']
+ const trackerTitle=r=>r.alias||reportBy(r.id)?.title||'Report #'+r.id
  function trackerControls(row,r){
-   const stage=select('Update stage',['saved','applied','interview','offer','closed'])
+   const stage=select('Update stage',stages)
    stage.value=r.stage
    const change=remove=>{
      if(remove&&!confirm('Remove from the tracker? Reminders stay unchanged.'))return
@@ -521,6 +530,13 @@ function dashboardClient(){
    android.append(toolbar(info('Status','android'),...['enable','pause','test','calls-off'].map(v=>chip(({enable:'Enable',pause:'Pause',test:'Test notification','calls-off':'Calls off'})[v],()=>action('Android','notification',v)))))
    const cols=el('div','columns'),left=el('div','stack');left.append(a,android);cols.append(left,p);root.append(cols)
  }
+ function copyButton(label,text){
+   const copy=chip(label,async()=>{
+     try{await navigator.clipboard.writeText(text);copy.textContent='Copied'}
+     catch{copy.textContent='Select text to copy'}
+   })
+   return copy
+ }
  function chatView(root){
    const p=el('section','panel chat'),log=el('div','messages')
    log.setAttribute('role','log');log.setAttribute('aria-label','Conversation')
@@ -546,6 +562,7 @@ function dashboardClient(){
          if(i%2)row.append(el('pre','',part.replace(/^[a-z0-9+#.-]*\n/i,'')))
          else output(row,part)
        }
+       if(item.reply)row.append(copyButton('Copy reply',text))
        if(item.failed){
          const {message,shortcut,mode,report}=item.failed
          if(ref===report&&method===mode){
@@ -587,7 +604,7 @@ function dashboardClient(){
      updateChat?.(true)
      try{
        const r=await sending
-       if(token===sessionId&&!resetting)turn.push({text:r.text,literal:!ref&&!shortcut})
+       if(token===sessionId&&!resetting)turn.push({text:r.text,literal:!ref&&!shortcut,reply:true})
      }catch(e){
        if(token!==sessionId)return
        if(!shortcut&&!drafts.has(ref))drafts.set(ref,message)
@@ -790,20 +807,21 @@ function dashboardClient(){
    return [...reminders,...dates].sort((a,b)=>a.due-b.due)
  }
  function events(p,rows){
-   for(const r of rows){
-     const row=el('div','row'),line=el('div','line')
-     const issue=r.state&&r.state!=='pending'
-     const past=r.due<data.now
-     line.append(tag(issue?r.state:r.type,issue||past?'warm':''),el('span','meta',time(r.due)+(past?' · past due time':'')))
-     row.append(el('strong','',r.title),line)
-     if(r.id)commands(row,r.id)
-     if(r.handle&&r.state==='pending')row.append(toolbar(
-       chip('Snooze +30m',()=>action('Snooze','snooze','later',{ref:r.handle},true)),
-       button('Cancel',()=>{if(confirm('Cancel this reminder?'))action('Reminder','cancel','',{ref:r.handle},true)},'quiet')
-     ))
-     p.append(row)
-   }
+   for(const r of rows)eventRow(p,r)
    if(!rows.length)empty(p,'No timed items here. Check dates that need review and Google Tasks.')
+ }
+ function eventRow(p,r){
+   const row=el('div','row'),line=el('div','line')
+   const issue=r.state&&r.state!=='pending'
+   const past=r.due<data.now
+   line.append(tag(issue?r.state:r.type,issue||past?'warm':''),el('span','meta',time(r.due)+(past?' · past due time':'')))
+   row.append(el('strong','',r.title),line)
+   if(r.id)commands(row,r.id)
+   if(r.handle&&r.state==='pending')row.append(toolbar(
+     chip('Snooze +30m',()=>action('Snooze','snooze','later',{ref:r.handle},true)),
+     button('Cancel',()=>{if(confirm('Cancel this reminder?'))action('Reminder','cancel','',{ref:r.handle},true)},'quiet')
+   ))
+   p.append(row)
  }
  function tasks(){
    const t=data.tasks,p=panel('Google Tasks','Default list · dates in Pakistan time')
@@ -813,20 +831,28 @@ function dashboardClient(){
  }
  const leads=()=>data.reports.filter(x=>x.intern||['interview','application','opportunity','jobs','project'].includes(x.kind))
  function summary(root){
+   const openTimeline=name=>{
+     timeline=name;go('Planner')
+     const target=document.querySelector('.timeline')
+     target.focus();target.scrollIntoView?.({block:'start'})
+   }
    const cards=el('div','cards')
    for(const [title,value,detail,target] of [
-     ['Tasks due today',data.tasks?.today,data.tasks?.late!=null?data.tasks.late+' overdue':'Counts unavailable','Planner'],
-     ['Unread in Gmail',data.unread,data.unread==null?'Count unavailable':data.mailPartial?'Partial scan':'Inbox count','Inbox'],
-     ['Reminders',data.reminders.filter(r=>r.state==='pending').length,'Pending alerts','Planner'],
-     ['Tracked',data.tracker.length,data.tracker.filter(r=>r.stage==='interview').length+' at interview stage','Career']
+     ['Tasks due today',data.tasks?.today,data.tasks?.late!=null?data.tasks.late+' overdue':'Counts unavailable',()=>openTimeline('Today')],
+     ['Unread in Gmail',data.unread,data.unread==null?'Count unavailable':data.mailPartial?'Partial scan':'Inbox count',()=>go('Inbox')],
+     ['Reminders',data.reminders.filter(r=>r.state==='pending').length,'Pending alerts',()=>openTimeline('All dates')],
+     ['Tracked',data.tracker.length,data.tracker.filter(r=>r.stage==='interview').length+' at interview stage',()=>{trackerStage='';go('Career')}]
    ]){
-     const b=button('',()=>go(target),'stat')
+     const b=button('',target,'stat')
      b.append(el('span','',title+' ↗'),el('b','',number(value)),el('small','',detail));cards.append(b)
    }
    const cols=el('div','columns'),left=el('div','stack'),right=el('div','stack')
    const upcoming=panel('Up next','Reminders and dated reports · earliest first')
-   events(upcoming,agenda().filter(x=>x.due>=data.now||x.state).slice(0,4))
-   upcoming.append(button('View schedule →',()=>go('Planner')))
+   const list=agenda()
+   events(upcoming,list.filter(x=>x.due>=data.now).slice(0,4))
+   const scheduleLinks=toolbar(chip('View schedule →',()=>openTimeline('All dates')))
+   if(list.some(x=>x.due<data.now)||data.tasks?.late)scheduleLinks.append(chip('Review past due →',()=>openTimeline('Past due')))
+   upcoming.append(scheduleLinks)
    const review=panel('Dates to verify','The email did not provide a reliable time for these dates.')
    const uncertain=data.reports.filter(x=>x.date&&!x.due)
    for(const x of uncertain.slice(0,3)){
@@ -844,23 +870,117 @@ function dashboardClient(){
    if(!choices.length)empty(career,'No recent career reports.')
    choices.slice(0,3).forEach(x=>report(x,career))
    career.append(button('Open tracker →',()=>go('Career')))
-   const quick=panel('Quick actions')
-   quick.append(toolbar(primary('Ask Phone Desk',()=>go('Chat')),chip('Set reminder',()=>reminder()),read('My briefing','briefing'),read('Follow-ups','followups')))
-   quick.className='panel quick'
-   right.append(tasks(),career);cols.append(left,right);root.append(quick,cards,cols)
+   right.append(tasks(),career);cols.append(left,right)
+   root.append(quickActions(root),cards,cols)
+ }
+ function quickActions(root){
+   const quick=el('section','panel quick'),tools=el('div','split')
+   const search=button('Search',()=>openSearch(root,search),'quiet')
+   const edit=button('Customize',customize,'quiet')
+   const actions={
+     'Ask Phone Desk':()=>go('Chat'),'Set reminder':()=>reminder(),
+     'My briefing':()=>action('My briefing','read','briefing'),'Follow-ups':()=>action('Follow-ups','read','followups'),
+     'Daily plan':()=>action('Daily plan','read','plan'),'Tracker':()=>go('Career'),
+     'Academics':()=>go('Academics'),'LinkedIn':()=>go('LinkedIn'),'Planner':()=>go('Planner'),'Inbox':()=>go('Inbox')
+   }
+   const buttons=toolbar()
+   const paint=()=>buttons.replaceChildren(...pinned.map((name,i)=>(i?chip:primary)(name,actions[name])))
+   function customize(){
+     const form=el('div','stack')
+     form.append(el('p','meta','Choose four different actions for this page session.'))
+     const fields=pinned.map((name,i)=>{
+       const label=el('label','','Shortcut '+(i+1))
+       const field=select(label.textContent,Object.keys(actions))
+       field.value=name;label.append(field);form.append(label);return field
+     })
+     const save=()=>{
+       const names=fields.map(f=>f.value)
+       if(new Set(names).size!==names.length){
+         $('sheetStatus').textContent='Choose a different action for each shortcut.'
+         fields[names.findIndex((n,i)=>names.indexOf(n)!==i)].focus();return
+       }
+       pinned=names;paint();closeSheet();edit.focus()
+     }
+     const reset=()=>{fields.forEach((field,i)=>field.value=defaultActions[i]);$('sheetStatus').textContent=''}
+     form.append(toolbar(primary('Save shortcuts',save),chip('Reset defaults',reset)))
+     sheet('Customize shortcuts',form)
+   }
+   paint()
+   tools.append(el('h2','','Quick actions'),search,edit)
+   quick.append(tools,buttons)
+   return quick
+ }
+ function openSearch(root,trigger){
+   // Treat entering and leaving search as view changes for in-flight replies.
+   ++view
+   const home=[...root.children]
+   const pane=panel('Search Phone Desk','Search current reports, personal tasks, reminders and tracked applications.')
+   pane.className='panel find'
+   const query=input('Search Phone Desk','Enter a title, note, nickname or stage')
+   query.type='search';query.autocomplete='off';query.spellcheck=false
+   const count=el('p','meta'),results=el('div')
+   count.setAttribute('role','status')
+   const close=()=>{++view;root.replaceChildren(...home);trigger.focus()}
+   query.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();close()}}
+   const tools=toolbar(query,chip('Close search',close))
+   tools.className='tools'
+   pane.append(tools,count,results)
+   root.replaceChildren(pane);query.focus()
+   const reminders=agenda().filter(r=>r.handle)
+   query.oninput=()=>{
+     ++view // Discard replies for results removed by the new query.
+     const term=query.value.trim().toLowerCase()
+     results.replaceChildren();count.textContent=''
+     if(!term)return
+     const matches=(...values)=>values.some(v=>String(v??'').toLowerCase().includes(term))
+     let total=0
+     const show=(name,rows,draw)=>{
+       if(!rows.length)return
+       total+=rows.length
+       results.append(el('h3','',name+' ('+rows.length+')'))
+       for(const row of rows)draw(row)
+     }
+     show('Reports',data.reports.filter(r=>matches(r.title,r.kind,'#'+r.id)),r=>report(r,results))
+     show('Tasks',data.todos.filter(t=>matches(t.label)),t=>taskRow(results,t))
+     show('Reminders',reminders.filter(r=>matches(r.title,r.label)),r=>eventRow(results,r))
+     show('Applications',data.tracker.filter(r=>matches(trackerTitle(r),r.stage)),r=>trackerRow(results,r))
+     count.textContent=total?total+' result'+(total===1?'':'s'):'No matches in this snapshot.'
+   }
+ }
+ function timelinePanel(){
+   const panelNode=panel('Timeline','Pakistan time at last refresh. Verify email deadlines against the original message.')
+   panelNode.className='panel timeline';panelNode.tabIndex=-1
+   const list=agenda(),content=el('div')
+   const day=value=>Math.floor((value+5*3600000)/86400000)
+   const today=day(data.now)
+   const groups=[
+     ['Today',list.filter(r=>r.due>=data.now&&day(r.due)===today),data.tasks?.today],
+     ['Upcoming',list.filter(r=>day(r.due)>today)],
+     ['Past due',list.filter(r=>r.due<data.now).reverse(),data.tasks?.late]
+   ]
+   const choices=['All dates',...groups.map(([name])=>name)].map(name=>chip(name,()=>{timeline=name;paint()}))
+   function paint(){
+     for(const b of choices)b.setAttribute('aria-pressed',String(b.textContent===timeline))
+     content.replaceChildren()
+     for(const [name,rows,google] of groups){
+       if(timeline!=='All dates'&&timeline!==name)continue
+       content.append(el('h3','',name))
+       if(google!=null)content.append(el('p','meta','Google Tasks · '+google+' (count only)'))
+       if(name==='Past due')content.append(el('p','meta','A past time does not confirm late work or a missed delivery.'))
+       if(rows.length)events(content,rows)
+       else empty(content,'No timed reminders or reports in this group.')
+     }
+   }
+   paint();panelNode.append(toolbar(...choices),content)
+   return panelNode
  }
  function schedule(root){
    const cols=el('div','columns'),left=el('div','stack'),right=el('div','stack')
-   const list=agenda()
-   const due=panel('Upcoming','Email dates require a complete date and explicit PKT or UTC time.')
-   events(due,list.filter(r=>r.due>=data.now))
-   const earlier=panel('Earlier dates','A past date does not tell us whether the work is complete.')
-   events(earlier,list.filter(r=>r.due<data.now).reverse())
    const check=panel('Dates to verify')
    const pending=data.reports.filter(x=>x.date&&!x.due)
    if(!pending.length)empty(check,'No ambiguous dates in the recent reports.')
    pending.forEach(x=>{const row=el('div','row');row.append(el('strong','',x.title),el('p','meta',x.date));commands(row,x.id);check.append(row)})
-   left.append(taskPanel(),due,earlier);right.append(tasks(),check);
+   left.append(taskPanel(),timelinePanel());right.append(tasks(),check);
    root.append(toolbar(primary('+ Reminder',()=>reminder()),read('Daily plan','plan'),chip('Academics',()=>go('Academics'))),el('br'));cols.append(left,right);root.append(cols)
  }
  function inbox(root){
@@ -884,18 +1004,31 @@ function dashboardClient(){
    search.oninput=filter.onchange=()=>{++view;paint()}
    tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
  }
+ function trackerRow(board,r){
+   const row=el('div','row'),l=el('div','line')
+   l.append(tag(r.stage),el('span','meta','Updated '+time(r.changed)))
+   row.append(el('strong','',trackerTitle(r)),l)
+   trackerControls(row,r)
+   if(reportBy(r.id))row.append(chip('View summary',()=>action('Summary','report','summary',{ref:r.id})))
+   board.append(row)
+ }
  function career(root){
    const cols=el('div','columns'),board=panel('Application tracker','Update a stage after you take the step yourself.')
    const list=panel('Recent mentions','Includes job digests and application emails.')
-   for(const r of data.tracker){
-     const row=el('div','row'),l=el('div','line')
-     l.append(tag(r.stage),el('span','meta','Updated '+time(r.changed)))
-     row.append(el('strong','',r.alias||reportBy(r.id)?.title||'Report #'+r.id),l)
-     trackerControls(row,r)
-     if(reportBy(r.id))row.append(chip('View summary',()=>action('Summary','report','summary',{ref:r.id})))
-     board.append(row)
+   const filter=select('Filter by stage',[['','All stages'],...stages.map(s=>[s,s[0].toUpperCase()+s.slice(1)])])
+   filter.value=trackerStage
+   const result=el('div'),count=el('span','meta')
+   count.setAttribute('role','status')
+   const paint=()=>{
+     trackerStage=filter.value
+     const matches=data.tracker.filter(r=>!trackerStage||r.stage===trackerStage)
+     count.textContent=matches.length+' of '+data.tracker.length+' applications'
+     result.replaceChildren()
+     for(const r of matches)trackerRow(result,r)
+     if(!matches.length)empty(result,data.tracker.length?'No applications at this stage.':'Open a lead and select Track, or add a short nickname below.')
    }
-   if(!data.tracker.length)empty(board,'Open a lead and select Track, or add a short nickname below.')
+   filter.onchange=()=>{++view;paint()};paint()
+   board.append(toolbar(filter,count),result)
    const rows=leads()
    rows.forEach(x=>report(x,list))
    if(!rows.length)empty(list,'No recent career reports.')
@@ -979,7 +1112,18 @@ function dashboardClient(){
  }
  const call=(path,code)=>fetch('/dashboard/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
    headers:{'X-Phone-Desk':'1',...(code?{Authorization:'Bearer '+code}:{})},signal:AbortSignal.timeout(12000)})
+ // Round up to the next minute without changing the independent expiry timer.
+ function countdown(){
+   clearTimeout(clock)
+   const left=deadline-Date.now()
+   const minutes=Math.max(0,Math.ceil(left/60000))
+   $('remaining').textContent=minutes+' min left'
+   $('remaining').className=minutes<=5?'soon':''
+   if(left>0)clock=setTimeout(countdown,left%60000||60000)
+ }
  function clear(text=''){
+   clearTimeout(clock);$('remaining').textContent=''
+   trackerStage='';timeline='All dates';pinned=defaultActions
    ++version;++sessionId;clearTimeout(timer);data=null;deadline=0;tab='Home';updateChat=null;inboxQuery='';inboxCategory=0
    voice?.abort();chat=[];drafts.clear();sending=null;resetting=false;working='';method='ask';selected=null;closeSheet();status('');$('lead').textContent=''
    $('reconnect').hidden=true;$('stale').hidden=true
@@ -1012,7 +1156,7 @@ function dashboardClient(){
      if(!data)window.history?.replaceState({desk:'Home',session:sessionId},'')
      data=snapshot
      const left=Math.max(0,data.expires-data.now)
-     deadline=Date.now()+left
+     deadline=Date.now()+left;countdown()
      clearTimeout(timer);timer=setTimeout(()=>clear('Session ended.'),left)
      $('reconnect').hidden=true;$('stale').hidden=true
      $('gate').hidden=true;$('app').hidden=!!document.hidden;render()
