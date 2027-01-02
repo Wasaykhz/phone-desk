@@ -53,6 +53,8 @@ The history covers the original seven-day check. Refreshing it cannot restart th
 
 ## Catch up between briefings
 
+In **Inbox**, use **Since last briefing** or **Last 24 hours** for a fresh read of collected reports. These views cover all eligible reports regardless of the title and category filters. Expand a report and choose **Thread history** to review its updates. Use **Next page** and **Previous page** in the result. These shortcuts use local Worker rules and update web report references for follow-ups. They leave your chat draft, selected provider, reminders and briefing checkpoint unchanged.
+
 Ask **“What did I miss?”**, **“Kya naya hai?”** or **“کیا نیا ہے؟”** in Discord via `/ask` or `/quick`, or in general Cloudflare chat on the dashboard. You can also use these requests with `/desk`.
 
 | Request | What you see |

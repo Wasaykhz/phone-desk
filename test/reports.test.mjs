@@ -2725,3 +2725,61 @@ test('Frontend · changing search or tracker results dismisses pending reads',as
    assert.equal(get('notice').textContent,'')
  }
 })
+
+const sheetControl=(get,label)=>get('body').children.at(-1).children.find(x=>x.textContent===label)
+test('Frontend · catch-up shows the actual period, partial coverage and checkpoint without sending anything',async t=>{
+ const {a,get,text,go,click,box,type}=await frontend(t)
+ go('Chat');type('Keep this draft')
+ go('Inbox')
+ await a.push(packet([{...fakeRow(8),ts:now-day-3600000,title:'Late campus news'}],{partial:true,at:now+500}))
+ const result=()=>text(get('body'))
+ await click('Since last briefing')
+ assert.match(result(),/No briefing checkpoint[\s\S]*partial scan/)
+ get('close').onclick()
+ checkpoint(a,3)
+ await click('Since last briefing')
+ assert.match(result(),/collected since the last accepted briefing[\s\S]*Late campus news/)
+ get('close').onclick()
+ await click('Last 24 hours')
+ assert.match(result(),/mail from the last 24 hours/)
+ assert.doesNotMatch(result(),/Late campus news/)
+ assert.equal(a.sql.prepare("SELECT at_ms FROM health WHERE kind='owner_dm_seq'").get().at_ms,3)
+ assert.ok(a.rows().every(x=>x.request===null&&x.handed===null))
+ go('Chat');assert.equal(box().value,'Keep this draft')
+})
+
+test('Frontend · catch-up pages use the original period and expanded report, even after expiry',async t=>{
+ const {a,get,go,click,text,expand}=await frontend(t)
+ await a.push(packet(Array.from({length:6},(_,i)=>({...fakeRow(20+i),title:'Example '+i}))))
+ go('Inbox')
+ await click('Last 24 hours')
+ assert.match(text(get('body')),/last 24 hours · page 1/)
+ await sheetControl(get,'Next page').onclick()
+ assert.match(text(get('body')),/last 24 hours · page 2/)
+ await sheetControl(get,'Previous page').onclick()
+ assert.equal(sheetControl(get,'Previous page'),undefined)
+ get('close').onclick()
+ expand();await click('Thread history')
+ assert.match(text(get('body')),/Thread for #\d+ · newest first/)
+ get('close').onclick()
+ a.sql.exec('UPDATE report_items SET expires=1')
+ await click('Thread history')
+ assert.match(text(get('body')),/Report unavailable/)
+ assert.equal(sheetControl(get,'Next page'),undefined)
+})
+
+test('Frontend · changing Inbox filters dismisses a pending catch-up and prevents late results',async t=>{
+ const {get,go,click,responses,find}=await frontend(t)
+ const pending=Promise.withResolvers()
+ responses.chat=body=>{
+   assert.equal(body.mode,'quick');assert.equal(body.value,'catch up')
+   return pending.promise
+ }
+ go('Inbox')
+ const run=click('Since last briefing')
+ find(x=>x.type==='search').oninput()
+ pending.resolve(Response.json({text:'Late result'}))
+ await run
+ assert.ok(!get('sheet').open)
+ assert.equal(get('notice').textContent,'')
+})

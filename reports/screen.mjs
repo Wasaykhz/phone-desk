@@ -320,7 +320,7 @@ function dashboardClient(){
    return reply.json()
  }
  const perform=(op,value,other={})=>request('do',{op,value,...other})
- async function action(label,op,value,other={},change=false){
+ async function action(label,op,value,other={},change=false,addControls=null){
    if(!data)return
    if(working){
      const hint=working+' in progress. Wait and try again.'
@@ -379,10 +379,17 @@ function dashboardClient(){
      }
      const copy=copyButton('Copy text',value==='draft'&&op==='report'?compact(r.text).split('\n\n')[2]||compact(r.text):compact(r.text))
      const controls=toolbar(copy)
+     if(addControls)addControls(controls,r.text)
      if(other.ref&&(['summary','draft'].includes(value)||op==='question'))controls.append(chip('Remind me',()=>reminder(other.ref)))
      if(value==='ignore')controls.append(chip('Undo',()=>action('Restore','report','restore',{ref:other.ref},true)))
      if(change&&r.text.length<115&&value!=='ignore')status(compact(r.text))
-     else sheet(label,answer,controls)
+     else{
+       sheet(label,answer,controls)
+       if(addControls){
+         $('sheet').scrollTop=0
+         $('close').focus()
+       }
+     }
    }catch(e){
      if(token!==sessionId)return
      if(active()&&op==='remind'){status('');feedback='Save unconfirmed. Check Planner before retrying.'}
@@ -396,6 +403,18 @@ function dashboardClient(){
        if(reset){resetting=false;if(tab==='Chat')render()}
      }
    }
+ }
+ // Send only known local read commands. The selected chat provider and draft stay untouched.
+ function reportPages(title,command,page=1){
+   const query=n=>command+(n===1?'':' '+n)
+   return action(title+' · Page '+page,'chat',query(page),{mode:'quick'},false,(controls,text)=>{
+     const show=n=>reportPages(title,command,n)
+     if(page>1)controls.append(chip('Previous page',()=>show(page-1)))
+     // The hint controls visibility only. Never execute commands from report text.
+     if(page<10&&text.split('\n').includes('Next · '+query(page+1))){
+       controls.append(chip('Next page',()=>show(page+1)))
+     }
+   })
  }
  const read=(title,v)=>chip(title,()=>action(title,'read',v))
  const info=(title,v)=>chip(title,()=>action(title,'info',v))
@@ -453,6 +472,7 @@ function dashboardClient(){
    if(!x)return
    const run=(label,v,write=false)=>chip(label,()=>action(label,'report',v,{ref:id},write))
    const line=toolbar(run('Summary','summary'),run('Draft reply','draft'),chip('Remind me',()=>reminder(id)))
+   if(Number.isInteger(id)&&id>0&&id<=99999999)line.append(chip('Thread history',()=>reportPages('Thread #'+id,'thread '+id)))
    if(!data.tracker.some(r=>r.id===id))line.append(run('Track','save',true))
    else line.append(chip('In tracker ↗',()=>{trackerStage='';go('Career')}))
    line.append(chip('Ask about this',()=>{selected=id;method='ask';go('Chat')}))
@@ -1002,7 +1022,10 @@ function dashboardClient(){
      if(!rows.length)empty(list,'No reports match this view. Check Gmail for other messages.')
    }
    search.oninput=filter.onchange=()=>{++view;paint()}
-   tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
+   tools.append(search,filter,read('Latest briefing','briefing'))
+   const catchup=toolbar(chip('Since last briefing',()=>reportPages('Catch up','catch up')),
+     chip('Last 24 hours',()=>reportPages('Last 24 hours','catch up day')))
+   root.append(tools,catchup,list);paint()
  }
  function trackerRow(board,r){
    const row=el('div','row'),l=el('div','line')
