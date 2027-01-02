@@ -256,20 +256,44 @@ function dashboardClient(){
    if(!rows.length)empty(list,'No recent career reports.')
    cols.append(board,list);root.append(cols)
  }
+ function deliveries(w){
+   const p=panel('Briefing history','08:00 and 20:00 PKT during this check. Most recent first.')
+   const labels={ai:'Accepted · AI highlights',fallback:'Accepted · fallback',basic:'Accepted · basic',
+     uncertain:'Unconfirmed',failed:'Failed',expired:'Retry window ended',retry:'Retry pending',
+     missing:'No record',open:'Window open'}
+   const next=w.windows.find(x=>x.status==='scheduled')
+   if(next)group(p,[['Next planned',time(next.at)]])
+   const past=w.windows.filter(x=>x.status!=='scheduled').reverse()
+   if(!past.length)empty(p,'The first briefing window has not started yet.')
+   for(const slot of past){
+     const row=el('div','row inline')
+     const problem=slot.closed||['failed','uncertain'].includes(slot.status)
+     row.append(el('strong','',time(slot.at)),tag(labels[slot.status],slot.accepted?'':problem?'warm':'subtle'))
+     p.append(row)
+   }
+   if(w.gaps)empty(p,'A paused briefing can leave no record. Check Discord before treating an unconfirmed message as missed.')
+   return p
+ }
  function health(root){
    const w=data.week,cols=el('div','columns'),monitor=panel('Seven-day check'),feeds=panel('Data sources')
    if(w.start){
      const end=w.start+7*86400000
-     const expected=Math.min(2016,Math.max(0,Math.ceil((data.now-w.start)/300000)))
+     const expected=w.expected??Math.min(2016,Math.max(0,Math.ceil((data.now-w.start)/300000)))
      monitor.append(tag(data.now>=end?'Finished':'In progress'))
      const bar=el('progress');bar.max=2016;bar.value=w.runs;bar.setAttribute('aria-label','Recorded checks out of 2016')
      monitor.append(bar)
-     group(monitor,[['Started',time(w.start)],['Ends',time(end)],['Recorded / expected so far',w.runs+' / '+expected],['Stale scans',w.stale],['Partial scans',w.partial],['Briefings accepted',w.accepted+' / 14 planned']])
+     group(monitor,[['Started',time(w.start)],['Ends',time(end)],['Recorded / expected so far',w.runs+' / '+expected],['Stale scans',w.stale],['Partial scans',w.partial],['Briefings accepted',w.accepted+' / 14 planned'],
+       ['Closed windows without confirmation',w.gaps]])
+     empty(monitor,'A gap counts only after the one-hour delivery window ends.')
      empty(monitor,'Discord acceptance does not confirm that a notification appeared on your phone.')
    }else empty(monitor,'No active seven-day check.')
    group(feeds,[['Last scheduler tick',time(data.tick)],['Report scan',time(data.scan)],['Google counts',time(data.brief)],['Private briefings',data.briefings?'Enabled':'Paused']])
    empty(feeds,'Briefing windows are 08:00 and 20:00 PKT. Use /health in Discord for diagnostics.')
-   cols.append(monitor,feeds);root.append(cols)
+   const stack=el('div','stack')
+   stack.append(monitor,feeds)
+   cols.append(stack)
+   if(w.windows?.length)cols.append(deliveries(w))
+   root.append(cols)
  }
  function render(){
    if(!data)return
@@ -286,6 +310,7 @@ function dashboardClient(){
    if(d.reminders.some(r=>['failed','uncertain'].includes(r.state)))notes.push('Check /tasks for unconfirmed reminders.')
    if(d.mailPartial)notes.push('Gmail counts may be incomplete.')
    if(!d.briefings)notes.push('Private briefings are paused.')
+   if(d.week.gaps&&tab===4)notes.push('Some past briefings have no confirmation. Review Briefing history.')
    $('warning').replaceChildren()
    if(notes.length)$('warning').append(el('p','alert',notes.join(' ')))
    $('sync').textContent='Snapshot '+time(d.now)+' · Session ends '+time(d.expires)

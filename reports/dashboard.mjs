@@ -1,5 +1,6 @@
 // The login page is public. Only the verified Discord owner can mint a web code.
 // The single D1 row contains a scoped digest, never the code or session cookie.
+import {weekSummary} from './week.mjs'
 import {dashboardPage} from './screen.mjs'
 import {strictDeadline} from './followups.mjs'
 import {internshipSignal} from './opportunities.mjs'
@@ -58,6 +59,7 @@ async function snapshot(c,expires){
  const fresh=brief&&brief.stamp<=n+minute&&n-brief.stamp<=45*minute
  const tasks=fresh&&JSON.parse(brief.tasks),mail=fresh&&JSON.parse(brief.mail)
  const h=Object.fromEntries(health.results.map(r=>[r.kind,r.at_ms]))
+ const week=weekSummary(Object.fromEntries(health.results.filter(r=>r.kind.startsWith('week:')).map(r=>[r.kind.slice(5),r.at_ms])),n)
  const reports=(await c.read(rows.results)).map(x=>{
    const at=strictDeadline(x.deadline)
    const changed=/\b(?:cancelled|canceled|rescheduled|postponed|extended)\b/i.test(x.title+' '+x.summary)
@@ -75,9 +77,7 @@ async function snapshot(c,expires){
  return {now:n,expires,reports,tracker,reminders,scan:scan?.stamp??null,partial:!!scan?.partial,
    brief:brief?.stamp??null,unread:count(mail?.unread),mailPartial:!!(mail?.more||mail?.checked<mail?.unread||mail?.li?.pending>0),
    tasks:tasks?{open:count(tasks.open),today:count(tasks.today),late:count(tasks.late),week:count(tasks.week)}:null,
-   tick:h.tick??null,briefings:!!h.owner_dm_start,week:{start:h['week:start']??null,runs:h['week:runs']||0,
-    stale:h['week:stale']||0,partial:h['week:partial']||0,
-    accepted:health.results.filter(r=>r.kind.startsWith('week:dm:')&&r.at_ms>0).length}}
+   tick:h.tick??null,briefings:!!h.owner_dm_start,week}
 }
 export async function dashboardFetch(request,c){
  const url=new URL(request.url),path=url.pathname

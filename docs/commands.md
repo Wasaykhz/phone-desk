@@ -14,11 +14,25 @@ Use the private server channel configured for the bot. Choose a slash command an
 | Schedule | Timed reminders, explicit email deadlines, earlier dates and dates to verify |
 | Inbox | Search titles or filter the latest 40 retained reports by university, dates, LinkedIn or career |
 | Career | Application stages and recent opportunity mentions from email |
-| Health | Scan times, the latest scheduler tick and the seven-day reliability check |
+| Health | Scan times, scheduler activity and briefing history for the seven-day check |
 
 All times use Pakistan time. Open a report to find its Discord details command. To read the original message, check Gmail. Use Refresh for a new snapshot. Switching away hides the private view. Returning checks access again before showing a fresh snapshot.
 
 Only explicit dates with a time and PKT or UTC zone enter the timed email list. Ambiguous dates and possible changes need review. Filtered messages, older reports, attachments, and work posted only on a university portal may be missing. Check those sources separately. Google Tasks provides counts for the default list.
+
+### Briefing history
+
+Open **Health** to check each morning and evening briefing. The next planned time follows the schedule even if private delivery is paused. A window stays open for one hour. The gap count includes only closed windows without a confirmed Discord acceptance.
+
+| Status | Meaning |
+| --- | --- |
+| Accepted | Discord acknowledged the DM. The label shows AI highlights, fallback excerpts or the basic briefing. Phone display and read status are unknown. |
+| Window open or Retry pending | The hour is still in progress. Refresh later for the latest result. |
+| Unconfirmed | Delivery may have succeeded. Check Discord before assuming the message is missing. |
+| Failed or Retry window ended | The send failed or the retry period passed without confirmation. Check `/health` in Discord. |
+| No record | No result was recorded for that hour. A pause or a missed check can leave a gap. |
+
+The history covers the original seven-day check. Refreshing it cannot restart the check or send another DM. To see totals in Discord, use `/desk request:week`.
 
 ## A five-minute review
 

@@ -28,7 +28,7 @@ An early version showed zero highlights while I still had unread emails. I chang
 
 Run `/desk request:dashboard` in the private Discord channel. Copy the one-time code, open the link in the private reply and paste the code within three minutes. The [dashboard](reports/screen.mjs) runs on the same Worker as the bot.
 
-Start with **Schedule** to check upcoming reminders and email deadlines. Dates that need verification appear separately. Filter **Inbox** for university reports, review saved applications under **Career**, or check the last successful scans under **Health**. The dashboard is read-only. Use Discord to make changes.
+Start with **Schedule** to check upcoming reminders and email deadlines. Dates that need verification appear separately. Filter **Inbox** for university reports, review saved applications under **Career**, or open **Health** to check scan times and [briefing delivery history](docs/commands.md#briefing-history). The dashboard is read-only. Use Discord to make changes.
 
 [Dashboard guide](docs/commands.md#personal-dashboard) · [Access controls](reports/dashboard.mjs) · [Data and session limits](docs/privacy.md#dashboard-access)
 

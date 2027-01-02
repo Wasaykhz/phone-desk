@@ -483,7 +483,7 @@ test('Ignored items stay out of scheduled DMs without losing the original report
 })
 
 import {selectEvidence} from '../reports/select.mjs'
-import {weekTick,weekView,recordWindow} from '../reports/week.mjs'
+import {weekTick,weekView,recordWindow,weekSummary} from '../reports/week.mjs'
 test('Only source lines survive model output. Each record has a separate index space',async()=>{
  const items=[{...fakeRow(1),summary:'Alpha. Beta.',address:'private@example.org',sender:'PRIVATE NAME'}, {...fakeRow(2),summary:'Gamma. Delta.'}]
  const chosen=await selectEvidence(items,'',async(rule,input)=>{
@@ -1361,12 +1361,16 @@ test('Phase 13 · bounded response includes relevant records without message bod
 })
 test('Phase 13 · health reads leave the seven-day start, delivery counters and inbox state unchanged',async t=>{
  const a=await flow(t)
- a.sql.exec("INSERT INTO health VALUES('week:start',123),('week:runs',22),('week:dm:1',2),('week:dm:2',-1),('week:partial',3),('week:stale',1),('owner_dm_start',1)")
+ a.sql.exec("INSERT INTO health VALUES('week:start',3600000),('week:runs',22),('week:dm:10800000',2),('week:dm:54000000',-1),('week:partial',3),('week:stale',1),('owner_dm_start',1)")
  const session=await signedIn(a)
  const capture=()=>['health','desk_web','report_items','report_events','reminders','opportunities','asks'].map(table=>a.sql.prepare('SELECT * FROM '+table).all())
  const before=capture()
  const data=await (await webCall(a,'/data',session)).json()
- assert.deepEqual(data.week,{start:123,runs:22,stale:1,partial:3,accepted:1})
+ const {windows,...summary}=data.week
+ assert.deepEqual(summary,{start:3600000,runs:22,stale:1,partial:3,accepted:1,gaps:13,expected:2016})
+ assert.equal(windows.length,14)
+ assert.deepEqual(windows.slice(0,3).map(x=>x.status),['ai','uncertain','missing'])
+ assert.doesNotMatch(JSON.stringify(data.week),/week:|dm:/)
  assert.equal(data.briefings,true)
  assert.deepEqual(capture(),before)
 })
@@ -1392,6 +1396,7 @@ test('Phase 13 · sample session renders all five views, filters and clears priv
  const a=await flow(t)
  await a.run('save 1');await a.run('remind 1 in 30m')
  const session=await signedIn(a)
+ a.sql.exec("INSERT INTO health VALUES('week:start',3600000),('week:dm:10800000',3),('week:dm:54000000',-1)")
  const html=await (await webCall(a,'',{},'GET')).text()
  // Minimal DOM adapter for the actual bundled client. No network or browser dependency.
  const nodes=new Map(),events={}
@@ -1431,7 +1436,8 @@ test('Phase 13 · sample session renders all five views, filters and clears priv
  const search=get('content').children[0].children[0]
  search.value='software';search.oninput();assert.match(text(get('content')),/1 of 3 reports/)
  buttons[3].onclick();assert.match(text(get('content')),/Application tracker.*AI internship/)
- buttons[4].onclick();assert.match(text(get('content')),/Seven-day check/)
+ buttons[4].onclick();assert.match(text(get('content')),/Seven-day check.*Briefing history.*No record.*Unconfirmed.*Accepted · fallback/)
+ assert.match(text(get('warning')),/no confirmation/)
  buttons[0].onclick()
  await get('exit').onclick()
  assert.equal(text(get('content')),'');assert.equal(get('app').hidden,true)
@@ -1450,4 +1456,48 @@ test('Phase 13 · configured Worker handles partial LinkedIn indexing and missin
  assert.equal(data.tasks,null)
  await a.run('dashboard lock')
  assert.equal((await webCall(a,'/data',session)).status,401)
+})
+
+test('Briefing history · an open window and future slots are never counted as missed',()=>{
+ const start=Date.UTC(2027,0,1,3)
+ const read=(offset,result)=>weekSummary({start,['dm:'+start]:result},start+offset)
+ assert.equal(weekSummary({},start).windows.length,0)
+ assert.equal(read(0).windows[0].status,'open')
+ assert.equal(read(3599999,-2).windows[0].status,'retry')
+ assert.equal(read(3599999,-2).gaps,0)
+ assert.equal(read(3600000,-2).windows[0].status,'expired')
+ assert.equal(read(3600000,-2).gaps,1)
+ assert.equal(read(3600000).windows[0].status,'missing')
+ assert.equal(read(3600000,0).windows[0].status,'failed')
+ assert.equal(read(3600000,-1).windows[0].status,'uncertain')
+ assert.equal(read(3600000,1).windows[0].status,'basic')
+ assert.equal(read(3600000,2).gaps,0)
+ assert.equal(read(3600000,3).accepted,1)
+ assert.equal(read(3600000).windows.filter(x=>x.status==='scheduled').length,13)
+})
+test('Briefing history · a partial first hour starts at the next PKT slot across a year boundary',()=>{
+ const start=Date.UTC(2026,11,31,3,5),first=Date.UTC(2026,11,31,15)
+ const records={start,['dm:'+first]:3,['dm:'+(first+day)]:2,['dm:'+start]:1}
+ const pending=weekSummary(records,start)
+ assert.equal(pending.accepted,0)
+ assert.equal(pending.windows[0].at,first)
+ const done=weekSummary(records,start+8*day)
+ assert.equal(done.windows.length,14)
+ assert.equal(done.accepted,2)
+ assert.equal(done.gaps,12)
+ assert.equal(done.expected,2016)
+ assert.equal(done.windows.at(-1).at,first+13*day/2)
+})
+test('Briefing history · one retry replaced by success agrees with the Discord week summary',async t=>{
+ const a=await flow(t),start=Date.UTC(2025,0,1,3)
+ a.sql.prepare("INSERT INTO health VALUES('week:start',?)").run(start)
+ const session=await signedIn(a)
+ const snapshot=async()=>(await (await webCall(a,'/data',session)).json()).week
+ await recordWindow(a.env,start,'retry','basic').run()
+ assert.equal((await snapshot()).gaps,14)
+ await recordWindow(a.env,start,'sent','ai').run()
+ const data=await snapshot()
+ assert.equal(data.windows.filter(w=>w.accepted).length,1)
+ assert.equal(data.gaps,13)
+ assert.match(await a.run('week'),/accepted 1\/14 planned · Missing or unconfirmed windows 13.*\n.*\nAI selections in DMs 1/)
 })

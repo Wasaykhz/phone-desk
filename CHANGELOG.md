@@ -2,6 +2,12 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 13.1 · Briefing history
+
+- Health now shows the outcome for each past briefing in the seven-day check and the next planned time in PKT.
+- The dashboard and Discord use the same calculation for missing or unconfirmed windows. The calculation excludes future and still-open windows.
+- The view uses existing counters. It makes no additional database requests, changes no schedule and sends no extra notifications.
+
 ## Phase 13 · Personal web dashboard
 
 - Added a phone-friendly, read-only dashboard on the existing Worker with overview, schedule, inbox, career and health views.
