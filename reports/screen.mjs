@@ -994,13 +994,26 @@ function dashboardClient(){
    paint();panelNode.append(toolbar(...choices),content)
    return panelNode
  }
+ function deadlinePanel(){
+   const p=panel('Email deadlines','Check collected reports in Pakistan time. Confirm dates in Gmail before setting a reminder.')
+   const views=[['upcoming','Upcoming'],['today','Today'],['tomorrow','Tomorrow'],['week','Next 7 days'],
+     ['check','Verify dates'],['gaps','Reminder gaps'],['past','Past times']]
+   const filter=select('Email deadline filter',views)
+   filter.onchange=()=>{++view}
+   const open=()=>{
+     const choice=views[filter.selectedIndex]
+     if(choice)return reportPages(choice[1],'deadlines '+choice[0])
+   }
+   p.append(toolbar(filter,chip('Review dates',open)))
+   return p
+ }
  function schedule(root){
    const cols=el('div','columns'),left=el('div','stack'),right=el('div','stack')
    const check=panel('Dates to verify')
    const pending=data.reports.filter(x=>x.date&&!x.due)
    if(!pending.length)empty(check,'No ambiguous dates in the recent reports.')
    pending.forEach(x=>{const row=el('div','row');row.append(el('strong','',x.title),el('p','meta',x.date));commands(row,x.id);check.append(row)})
-   left.append(taskPanel(),timelinePanel());right.append(tasks(),check);
+   left.append(taskPanel(),timelinePanel());right.append(deadlinePanel(),tasks(),check);
    root.append(toolbar(primary('+ Reminder',()=>reminder()),read('Daily plan','plan'),chip('Academics',()=>go('Academics'))),el('br'));cols.append(left,right);root.append(cols)
  }
  function inbox(root){

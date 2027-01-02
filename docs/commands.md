@@ -71,6 +71,8 @@ Both views start with the 40 most recent active, visible reports by email time. 
 
 ## Check email deadlines and add Planner tasks
 
+Open **Planner → Email deadlines**, choose a filter and select **Review dates**. **Next 7 days** includes today in Pakistan time. **Verify dates** highlights uncertain or conflicting dates. **Reminder gaps** checks for a pending linked reminder before the deadline. The result includes scan coverage. Refresh the view after making a change. Viewing dates creates no tasks or reminders.
+
 In Discord, use `/desk` and enter a request below. You can also ask for the deadline views in general Cloudflare Chat, `/ask` or `/quick`. These views run locally without a model call.
 
 | Request | What you see |

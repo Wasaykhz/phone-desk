@@ -2569,7 +2569,7 @@ test('Frontend · Home search uses only snapshot fields and discards the query o
 })
 
 test('Frontend · Planner groups dates at PKT midnight and separates past times from upcoming work',async t=>{
- const {a,get,responses,click,visible,button}=await frontend(t)
+ const {a,get,responses,click,visible,button,find,text}=await frontend(t)
  const d=await a.snapshot()
  d.now=Date.UTC(2026,0,2,18,58);d.expires=d.now+1800000
  d.tasks={late:2,today:4}
@@ -2580,17 +2580,18 @@ test('Frontend · Planner groups dates at PKT midnight and separates past times 
  await get('refresh').onclick()
  assert.doesNotMatch(visible(),/Earlier/)
  click('Review past due →')
+ const timeline=()=>text(find(x=>x.className==='panel timeline'))
  assert.equal(button('Past due')['aria-pressed'],'true')
- assert.match(visible(),/Google Tasks · 2 .*Earlier/)
- assert.doesNotMatch(visible(),/Tonight|Tomorrow|Right now/)
+ assert.match(timeline(),/Google Tasks · 2 .*Earlier/)
+ assert.doesNotMatch(timeline(),/Tonight|Tomorrow|Right now/)
  click('Today')
- assert.match(visible(),/Google Tasks · 4 .*Right now.*Tonight/)
- assert.doesNotMatch(visible(),/Tomorrow|Earlier/)
+ assert.match(timeline(),/Google Tasks · 4 .*Right now.*Tonight/)
+ assert.doesNotMatch(timeline(),/Tomorrow|Earlier/)
  click('Upcoming')
- assert.match(visible(),/Tomorrow/)
- assert.doesNotMatch(visible(),/Tonight|Right now/)
+ assert.match(timeline(),/Tomorrow/)
+ assert.doesNotMatch(timeline(),/Tonight|Right now/)
  click('All dates')
- assert.match(visible(),/Right now.*Tonight.*Tomorrow.*Earlier/)
+ assert.match(timeline(),/Right now.*Tonight.*Tomorrow.*Earlier/)
 })
 
 test('Frontend · stage filter handles nicknames, retained reports, empty stages and session reset',async t=>{
@@ -2782,4 +2783,42 @@ test('Frontend · changing Inbox filters dismisses a pending catch-up and preven
  await run
  assert.ok(!get('sheet').open)
  assert.equal(get('notice').textContent,'')
+})
+
+test('Frontend · Planner reads all seven deadline filters without creating tasks or reminders',async t=>{
+ const {a,get,go,find,click,text}=await frontend(t)
+ await a.push(packet([assignment(8,now+day)]))
+ go('Planner')
+ const filter=find(x=>x['aria-label']==='Email deadline filter')
+ for(const [i,title] of ['Upcoming','Today','Tomorrow','Next 7 calendar days','Verify in Gmail','Reminder gaps','Past times'].entries()){
+   filter.selectedIndex=i;filter.onchange()
+   await click('Review dates')
+   const result=text(get('body'))
+   assert.ok(result.includes('Email deadlines · '+title+' · PKT'),result)
+   if(title==='Reminder gaps')assert.match(result,/Lab assignment 8/)
+   if(title==='Verify in Gmail')assert.match(result,/AI internship/)
+   get('close').onclick()
+ }
+ const snapshot=await a.snapshot()
+ assert.equal(snapshot.todos.length,0)
+ assert.equal(snapshot.reminders.length,0)
+})
+
+test('Frontend · deadline pages keep the selected mode and ignore replies after filter changes',async t=>{
+ const {a,get,go,find,click,text,responses}=await frontend(t)
+ await a.push(packet(Array.from({length:5},(_,i)=>assignment(8+i,now+day+i*60000))))
+ go('Planner')
+ const filter=find(x=>x['aria-label']==='Email deadline filter')
+ filter.selectedIndex=3;filter.onchange()
+ await click('Review dates')
+ await sheetControl(get,'Next page').onclick()
+ assert.match(text(get('body')),/Next 7 calendar days[\s\S]*Lab assignment 12/)
+ get('close').onclick()
+ const pending=Promise.withResolvers()
+ responses.chat=()=>pending.promise
+ const request=click('Review dates')
+ filter.selectedIndex=4;filter.onchange()
+ pending.resolve(Response.json({text:'Late dates'}))
+ await request
+ assert.ok(!get('sheet').open)
 })
