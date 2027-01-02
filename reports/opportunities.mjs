@@ -14,6 +14,13 @@ const update=x=>['interview','application'].includes(x.kind)||
  !['jobs','trends','suggestion','subscription','connection'].includes(x.kind)&&
  /\b(?:application (?:received|status|update|unsuccessful|rejected)|received your application|thank you for applying|your application was not selected|you (?:were|have been) shortlisted|interview invitation|offer letter)\b/i.test(x.title+' '+x.summary)
 const inactive=x=>/\b(?:applications? (?:are |is )?closed|no longer accepting|position (?:is |has been )?filled|vacancy closed|cancelled|canceled|deadline passed|no internships?)\b/i.test(x.title+' '+x.summary)
+export function leadStatus(x){
+ if(x.kind==='jobs')return 'Job digest. Check each listing separately in Gmail.'
+ if(update(x))return 'Application or interview update. Try updates.'
+ if(inactive(x))return 'Possible closed or cancelled listing. Check Gmail.'
+ if(!['opportunity','project'].includes(x.kind)&&!internshipSignal(x))return 'Choose a single opportunity from opportunities.'
+ return ''
+}
 export function internshipSignal(x){
  return ['opportunity','jobs','mail','deadline','study','project','request'].includes(x.kind)&&
    internship.test(x.title+' '+x.summary)&&!update(x)&&!inactive(x)

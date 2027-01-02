@@ -8,7 +8,9 @@ Use the private server channel configured for the bot. Choose a slash command an
 2. Within five minutes of signing in, choose **Settings → Create passkey**. On mobile, open **More** first. Confirm the device prompt. On future visits choose **Sign in with a passkey**. If this option is unavailable, keep using private Discord codes.
 3. Use the browser’s install option to add Phone Desk to your home screen. The app needs an internet connection. Installation and local dictation depend on browser support.
 4. For optional browser alerts, open **Alerts → Enable alerts**, allow notifications and send a test. Only one browser subscription is active. If you change devices, enable the new browser to replace the earlier subscription.
-5. Sign out when finished. The session expires in 30 minutes. A new sign-in replaces it. Use `/desk request:dashboard lock` in Discord to revoke the session, unused codes, registered passkey and browser subscription. This leaves AgentRing and Discord settings unchanged.
+5. Use `/desk request:dashboard status` to check for an active session or unused code and see its expiry in Pakistan time. Passkey and browser alert registration are listed separately.
+6. To end access remotely, run `/desk request:dashboard signout`. It also cancels an unused code and pending sign-in. You can still sign in again with a registered passkey.
+7. Sign out when finished. The session expires in 30 minutes. A new sign-in replaces it. Use `/desk request:dashboard lock` in Discord to revoke the session, unused codes, registered passkey and browser subscription. This leaves AgentRing and Discord settings unchanged.
 
 | View | What you can do |
 | --- | --- |
@@ -40,6 +42,61 @@ Open **Health** to check each morning and evening briefing. The next planned tim
 | No record | No result was recorded for that hour. A pause or a missed check can leave a gap. |
 
 The history covers the original seven-day check. Refreshing it cannot restart the check or send another DM. To see totals in Discord, use `/desk request:week`.
+
+## Catch up between briefings
+
+Ask **“What did I miss?”**, **“Kya naya hai?”** or **“کیا نیا ہے؟”** in Discord via `/ask` or `/quick`, or in general Cloudflare chat on the dashboard. You can also use these requests with `/desk`.
+
+| Request | What you see |
+| --- | --- |
+| `catch up` | Reports added after the last private briefing accepted by Discord. The newest matching email represents each thread. |
+| `catch up day` | Reports with email timestamps in the last 24 hours, including ones collected before the briefing. |
+| `thread 41` | Recent visible reports sharing the Gmail thread of report 41, newest first. See short excerpts, dates in PKT when clear, linked tasks and reminders. |
+
+Use the actual report number after `thread`. Each page shows up to four entries. Try `catch up 2`, `catch up day 2` or `thread 41 2`. Check Gmail when dates differ or the text suggests a schedule change. Review reminders in `/tasks` yourself. These views leave them unchanged.
+
+Each accepted briefing records the highest report number available when it was prepared, including reports outside its six highlights. An older email collected later can therefore appear in `catch up`. Refreshing an existing report keeps its number. A failed or unconfirmed briefing leaves the previous checkpoint intact. With no checkpoint, Phone Desk shows the last 24 hours and labels the fallback. To see the actual cards from the last briefing, try `briefing`.
+
+Both views start with the 40 most recent active, visible reports by email time. They skip OpenAI task update notifications and flag partial, stale or capped coverage. Missing entries can include messages filtered by the collector or older messages in the thread. Discord acceptance says nothing about phone display or read status.
+
+## Check email deadlines and add Planner tasks
+
+In Discord, use `/desk` and enter a request below. You can also ask for the deadline views in general Cloudflare Chat, `/ask` or `/quick`. These views run locally without a model call.
+
+| Request | What you see |
+| --- | --- |
+| `deadlines` | Upcoming timed deadlines in chronological order with Gmail links, Planner status and linked reminders. |
+| `deadlines today` or `deadlines tomorrow` | Future times on that Pakistan calendar day. Try “What’s due today?”, “Aaj kya due hai?” or “آج کیا جمع کرانا ہے؟”. |
+| `deadlines week` | From now through the end of the next six Pakistan calendar days. |
+| `deadlines check` | Dates with missing details, change notices or a more recent dated update in the same thread. Verify these in Gmail. |
+| `deadlines gaps` | Upcoming deadlines with no completed linked task and no pending linked reminder scheduled between now and the deadline. |
+| `deadlines past` | Times that have passed. Check your own submission records before assuming work is late. |
+
+Each view reads up to 40 recent active reports, excluding hidden items. Four appear per page. Use `deadlines gaps 2` for the second page. Stale, partial and capped scans are marked. A date needs a full calendar date, time and explicit PKT or UTC zone to appear in a timed view. These are dates from email excerpts. Verify them in Gmail before acting.
+
+For example, after checking report 41, use these private Discord commands. Substitute the actual report number.
+
+1. `/desk request:task 41` adds one task to Phone Desk Planner. Repeat requests keep the same task and its completion state.
+2. `/desk request:remind 41 2h before deadline` separately requests a timed reminder. A suggestion alone schedules nothing. Check `/tasks` if a reminder is late, failed or unconfirmed.
+3. `/desk request:task done 41` completes the task. Use `/desk request:task reopen 41` to reopen it. The Planner checkbox works too. Completion leaves reminders and Google Tasks unchanged.
+
+The deadline view only matches reminders explicitly linked to that report. Free-text reminders and other calendar alerts are separate. Deadline offsets require a visible report. When more than 40 newer active reports would need checking, verify the date yourself and set an explicit time. Existing reminders do not move when an email changes a date.
+
+## Review coursework and compare opportunities
+
+Enter these requests in Discord via `/desk`, `/ask` or `/quick`, or in the dashboard’s general Cloudflare chat. Replace example numbers with the report IDs shown beside the titles. These requests run inside Phone Desk even when AI is off.
+
+| Request | What you see |
+| --- | --- |
+| `coursework` | Campus reports with future timed items first, linked Planner status, reminders and Gmail links. |
+| `coursework assignments`, `coursework exams`, `coursework notices` | Four results per page. Try `coursework assignments 2`, “meri assignments” or “میرے امتحانات”. English keywords in titles and excerpts determine the category. |
+| `study plan 41` | A short excerpt and a suggested 30-minute session for that report. Use `study plan 41 15m` or `study plan 41 60m` to change the duration. |
+| `fit 42` | Skill keywords from a single opportunity and a suggested way to prepare. |
+| `compare 42 43` | Two separate leads in the requested order. Check flagged dates and newer messages in Gmail. |
+
+The views use the latest 40 active, visible reports across all categories. Only reports classified as study or campus mail appear in coursework. A missing date leaves the schedule unknown. A changed, unclear, past or imminent deadline or a completed task prompts a check before more work. Verify changes in the course portal. No study session is scheduled and no work is submitted.
+
+To personalize comparisons, use `/desk request:remember skills python, sql, git` or `/desk request:remember goal ai engineering`. Each replaces that saved field. Use `/desk request:profile help` for the supported keywords. A match counts each distinct saved skill once. Mentions can be optional, negated or incomplete. Check eligibility and availability in the original posting. Job digests and application updates need separate review. No application is sent.
 
 ## A five-minute review
 
@@ -118,10 +175,28 @@ Use one request per setting. Each update replaces just that field. No profile is
 
 Use **profile help** for the supported vocabulary. Choose up to six skills. Language and style apply to generated chat replies. Local command templates stay in English. The **auto** language option asks the model to match the current message.
 
+- Use `/desk request:clear goal`, `clear language`, `clear skills` or `clear style` to remove one field. Clearing skills removes the entire skill list.
 - `/desk request:clear profile` removes long-term settings. Recent exchanges are separate.
 - `/forget` clears long-term preferences, recent chat and report references.
 - `/memory action:off` clears all three and pauses storage. Use `/memory action:on` to start again.
 - Deleting memory leaves reminders, saved opportunities, report records and previous Discord messages unchanged.
+
+## Continue a conversation
+
+Use general Chat with Cloudflare Auto or Quick, or type these questions in Discord with `/ask` or `/quick`. If a report is selected in the app, remove its chip first.
+
+| Type this | What happens |
+| --- | --- |
+| `chat recap` | Lists saved questions newest first, with the expiry time in Pakistan. |
+| `recall: binary search` | Shows the saved question and reply. Older text may be shortened. |
+| `back to binary search: show a C example` | Sends the matching exchange, your follow-up and any enabled preferences to Cloudflare. Other exchanges stay out of this request. |
+| `standalone: explain queues` | Asks Cloudflare without previous chat or saved preferences. This exchange stays out of conversation memory. |
+
+Try “Where did we leave off?”, “Hum kya baat kar rahe thay?” or “ہم کیا بات کر رہے تھے؟” for the same recap. To return to a topic, try “wapas loops: asaan example do” or “واپس لوپ: آسان مثال دیں”.
+
+Use a phrase of up to 12 words and 100 characters from a saved question. Matching ignores case and most punctuation. C and C++ are separate terms. A return request searches the question after the prefix in earlier follow-ups. If several questions match, use a longer phrase. If none match, restate your question. A recap, lookup or clarification uses no model attempt.
+
+Only the last six eligible exchanges fit in the shared 24-hour session. Reading memory does not renew it. A successful focused turn follows normal storage limits. Standalone questions still use model quota and can remain visible in the app or Discord. Avoid sensitive information. Use `/forget` to clear saved memory.
 
 ## More commands
 
