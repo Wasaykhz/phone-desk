@@ -1796,6 +1796,33 @@ test('Frontend · shortcuts and report context preserve separate drafts and lite
  assert.equal(visible().split(code).length-1,3)
 })
 
+test('Frontend · both sign-in methods wait for logout and a pending code submission',async t=>{
+ const {get,responses,calls}=await frontend(t)
+ const signedOut=Promise.withResolvers(),login=Promise.withResolvers()
+ responses['/logout']=()=>signedOut.promise
+ responses['/login']=()=>login.promise
+ const controls=[get('pass'),get('unlock'),get('access').querySelector('[type=submit]')]
+ const enter=()=>{
+   get('pass').value='x'.repeat(32)
+   return get('access').onsubmit({preventDefault(){}})
+ }
+ const leaving=get('exit').onclick()
+ assert.ok(controls.every(b=>b.disabled))
+ await enter()
+ assert.equal(calls.includes('/login'),false)
+ signedOut.resolve(new Response(null,{status:204}))
+ await leaving
+ assert.ok(controls.every(b=>!b.disabled))
+ const first=enter()
+ await enter()
+ assert.equal(calls.filter(x=>x==='/login').length,1)
+ login.resolve(new Response(null,{status:401}))
+ await first
+ assert.ok(controls.every(b=>!b.disabled))
+ assert.equal(get('pass').value,'')
+ assert.match(get('message').textContent,/invalid or expired/)
+})
+
 test('Frontend · a failed send restores its draft without overwriting newer input',async t=>{
  const {go,click,type,box,responses}=await frontend(t)
  responses.chat=()=>new Response(null,{status:503})
