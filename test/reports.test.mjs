@@ -2854,3 +2854,52 @@ test('Frontend · individual preference help is local and keeps memory and other
  assert.equal(calls.length,before)
  assert.equal(await profile(),saved)
 })
+
+test('Frontend · context tools preserve drafts on recap and recall, and prepare focused or standalone turns',async t=>{
+ const {a,go,click,type,visible,box,get}=await frontend(t)
+ const requests=[]
+ a.env.AI={run:async(_,opts)=>{requests.push(opts.messages);return {response:'Synthetic answer'}}}
+ await chat10(a.run,'Explain recursion')
+ go('Chat');type('Explain queues')
+ click('Context')
+ await get('body').children[1].children[0].onclick()
+ assert.match(visible(),/Explain recursion/)
+ assert.equal(box().value,'Explain queues')
+ click('Context')
+ get('body').children[2].value='recursion'
+ await get('body').children[3].children[0].onclick()
+ assert.match(visible(),/Synthetic answer/)
+ assert.equal(box().value,'Explain queues')
+ click('Context')
+ sheetControl(get,'Standalone draft').onclick()
+ assert.equal(box().value,'standalone: Explain queues')
+ assert.equal(requests.length,1)
+ await click('Send ↑')
+ assert.doesNotMatch(JSON.stringify(requests[1]),/recursion/)
+ type('Give an example');click('Context')
+ get('body').children[2].value='recursion'
+ get('body').children[3].children[1].onclick()
+ assert.equal(box().value,'back to recursion: Give an example')
+ assert.equal(requests.length,2)
+ await click('Send ↑')
+ assert.equal(requests[2][1].content,'Explain recursion')
+})
+
+test('Frontend · context errors keep the draft and tools stay out of provider and report chat',async t=>{
+ const {go,get,find,click,box,type,expand,visible,calls}=await frontend(t)
+ go('Chat');type('a'.repeat(1000))
+ const count=calls.length
+ click('Context')
+ get('body').children[3].children[1].onclick()
+ assert.match(get('sheetStatus').textContent,/Enter a saved topic/)
+ sheetControl(get,'Standalone draft').onclick()
+ assert.match(get('sheetStatus').textContent,/Shorten/)
+ assert.equal(box().value.length,1000)
+ assert.equal(calls.length,count)
+ get('close').onclick()
+ const provider=find(x=>x['aria-label']==='AI provider')
+ provider.value='groq';provider.onchange()
+ assert.doesNotMatch(visible(),/Context/)
+ go('Inbox');expand();click('Ask about this')
+ assert.doesNotMatch(visible(),/Context/)
+})

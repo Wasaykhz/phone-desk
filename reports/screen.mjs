@@ -96,7 +96,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
 #body{margin-top:15px}#body .stack{grid-template-columns:minmax(0,1fr)}.answer,.bubble{white-space:pre-wrap;overflow-wrap:anywhere}
 .chat{max-width:850px;margin:auto;display:flex;flex-direction:column;gap:12px;height:max(450px,calc(100dvh - 205px))}
 .chatContext,.composer,.topics{display:flex;align-items:center;gap:8px}
-.chatContext{justify-content:space-between}.chatContext select{min-width:0;flex:1;max-width:260px;font-size:14px}
+.chatContext{justify-content:space-between;flex-wrap:wrap}.chatContext select{min-width:0;flex:1 1 138px;max-width:260px;font-size:14px}
 .chatContext .quiet{white-space:nowrap}
 .messages{overflow-y:auto;min-height:100px;flex:1;display:flex;flex-direction:column;gap:14px;padding:10px 4px;overscroll-behavior:contain}
 .messages>*{flex:none}.welcome{margin:auto 0}.welcome p{margin-top:5px}
@@ -145,7 +145,8 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
  .topics{display:grid;grid-template-columns:1fr 1fr;gap:5px}
  .composer{flex-direction:column;align-items:stretch}
  .composer .actions{justify-content:space-between}.composer .primary{flex:1}
- .chat{height:max(450px,calc(100dvh - 204px - env(safe-area-inset-bottom)))}
+ .chat{height:auto;min-height:max(450px,calc(100dvh - 204px - env(safe-area-inset-bottom)))}
+ .messages{flex:1 0 145px;max-height:max(145px,calc(100dvh - 570px))}
  .chat>:not(.messages){flex:none}
  .chat textarea{padding:10px;flex:none}
  .chatContext .quiet{font-size:12px}.chatContext select{font-size:13px}
@@ -676,7 +677,44 @@ function dashboardClient(){
    const clearScreen=button('Clear screen',()=>{chat=[];render()},'quiet')
    const subject=ref?chip('Report #'+ref+' ×',()=>{selected=null;render()}):provider
    if(ref)subject.setAttribute('aria-label','Remove report #'+ref+' from chat')
-   context.append(subject,clearScreen)
+   let contextButton
+   context.append(subject)
+   if(shortcuts.length){
+     const openContext=()=>{
+       const phrase=input('Saved topic','Phrase from a saved question',100)
+       const use=kind=>{
+         if(token!==sessionId||sending||resetting)return
+         const topic=phrase.value.trim()
+         if(kind==='focus'||kind==='recall'){
+           if(!topic||/[:：]/.test(topic)){
+             $('sheetStatus').textContent='Enter a saved topic without a colon.'
+             phrase.focus();return
+           }
+         }
+         if(kind==='recap'||kind==='recall'){
+           closeSheet()
+           return send(kind==='recap'?'chat recap':'recall: '+topic,true)
+         }
+         const prefix=kind==='focus'?'back to '+topic+': ':'standalone: '
+         const draft=drafts.get(ref)||''
+         if(prefix.length+draft.length>box.maxLength){
+           $('sheetStatus').textContent='Shorten your draft before adding this context.'
+           return
+         }
+         closeSheet()
+         box.value=prefix+draft;box.oninput();box.focus()
+       }
+       sheet('Chat context',
+         el('p','meta','Review recent questions or recall a saved reply without a model call. Your draft stays here.'),
+         toolbar(chip('Chat recap',()=>use('recap'))),phrase,
+         toolbar(chip('Recall topic',()=>use('recall')),chip('Focus draft',()=>use('focus'))),
+         el('p','meta','Focus uses a matching exchange. Standalone skips saved chat and preferences for one turn. Both prepare your draft for review before sending.'),
+         toolbar(chip('Standalone draft',()=>use('standalone'))))
+     }
+     contextButton=chip('Context',openContext)
+     context.append(contextButton)
+   }
+   context.append(clearScreen)
    const hint=el('p','meta',ref?'One line, up to 190 characters. Replies use filtered excerpts. Check the original email before acting.':method==='code'?'Only non-sensitive software questions. Free prompts may be reviewed.':'Keep private identifiers out of chat. Use the app controls to make changes.')
    const composer=el('div','composer')
    composer.append(box,controls)
@@ -693,6 +731,7 @@ function dashboardClient(){
      const follow=force||nearEnd(),pending=!!sending||resetting
      if(box.value!==(drafts.get(ref)||''))box.value=drafts.get(ref)||''
      for(const b of [submit,...shortcuts])b.disabled=pending
+     if(contextButton)contextButton.disabled=pending
      progress.textContent=resetting?'Clearing memory…':sending?'Working…':''
      welcome.hidden=chat.length>0;clearScreen.hidden=!chat.length
      while(painted<chat.length)appendMessage(chat[painted++])
