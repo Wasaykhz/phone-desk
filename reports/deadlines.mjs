@@ -37,13 +37,18 @@ function suggestion(x,due,n,expires){
 export function reportAlarms({sql,n}){
  return sql("SELECT note,due,state FROM reminders WHERE state IN ('pending','sending') OR (state IN ('failed','uncertain') AND due>?) ORDER BY due LIMIT 8",n-day).all()
 }
-export async function recentReports({sql,n,pkt,read}){
+export async function recentReports({sql,n,pkt,read},eligible=null){
  const [reports,scan]=await Promise.all([
    sql("SELECT * FROM report_items WHERE expires>? AND received<=? AND COALESCE(request,'')!='desk-ignore' ORDER BY received DESC,seq DESC LIMIT 41",n,n).all(),
    sql("SELECT stamp,partial FROM report_events WHERE ref LIKE 'scan:%' ORDER BY stamp DESC,rowid DESC LIMIT 1").first()
  ])
- const rows=reports.results.slice(0,40),items=await read(rows)
- const coverage=[reports.results.length>40?'latest 40 only':items.length+' reports',
+ const chunk=reports.results.slice(0,40),decoded=await read(chunk)
+ const rows=[],items=[]
+ for(const [i,x] of decoded.entries()){
+   if(eligible&&!eligible(x))continue
+   rows.push(chunk[i]);items.push(x)
+ }
+ const coverage=[reports.results.length>40?'latest 40 only':items.length+(items.length===1?' report':' reports'),
    !scan||scan.stamp>n+60000||n-scan.stamp>900000?'scan stale or unavailable':'scanned '+pkt(scan.stamp),
    scan?.partial?'partial scan':''].filter(Boolean).join(' · ')
  return {items,rows,coverage,checks:assessDates(items)}

@@ -43,6 +43,22 @@ Open **Health** to check each morning and evening briefing. The next planned tim
 
 The history covers the original seven-day check. Refreshing it cannot restart the check or send another DM. To see totals in Discord, use `/desk request:week`.
 
+## Catch up between briefings
+
+Ask **“What did I miss?”**, **“Kya naya hai?”** or **“کیا نیا ہے؟”** in Discord via `/ask` or `/quick`, or in general Cloudflare chat on the dashboard. You can also use these requests with `/desk`.
+
+| Request | What you see |
+| --- | --- |
+| `catch up` | Reports added after the last private briefing accepted by Discord. The newest matching email represents each thread. |
+| `catch up day` | Reports with email timestamps in the last 24 hours, including ones collected before the briefing. |
+| `thread 41` | Recent visible reports sharing the Gmail thread of report 41, newest first. See short excerpts, dates in PKT when clear, linked tasks and reminders. |
+
+Use the actual report number after `thread`. Each page shows up to four entries. Try `catch up 2`, `catch up day 2` or `thread 41 2`. Check Gmail when dates differ or the text suggests a schedule change. Review reminders in `/tasks` yourself. These views leave them unchanged.
+
+Each accepted briefing records the highest report number available when it was prepared, including reports outside its six highlights. An older email collected later can therefore appear in `catch up`. Refreshing an existing report keeps its number. A failed or unconfirmed briefing leaves the previous checkpoint intact. With no checkpoint, Phone Desk shows the last 24 hours and labels the fallback. To see the actual cards from the last briefing, try `briefing`.
+
+Both views start with the 40 most recent active, visible reports by email time. They skip OpenAI task update notifications and flag partial, stale or capped coverage. Missing entries can include messages filtered by the collector or older messages in the thread. Discord acceptance says nothing about phone display or read status.
+
 ## Check email deadlines and add Planner tasks
 
 In Discord, use `/desk` and enter a request below. You can also ask for the deadline views in general Cloudflare Chat, `/ask` or `/quick`. These views run locally without a model call.
