@@ -1,5 +1,8 @@
 // The login page is public. Only the verified Discord owner can mint a web code.
 // The single D1 row contains a scoped digest, never the code or session cookie.
+import {installation} from './install.mjs'
+import {deviceSetup,deviceStatus,passkey,webPush} from './device.mjs'
+import {appAction,todoList} from './app.mjs'
 import {weekSummary} from './week.mjs'
 import {dashboardPage} from './screen.mjs'
 import {strictDeadline} from './followups.mjs'
@@ -16,7 +19,7 @@ const cookie=(value,seconds)=>'__Host-desk='+value+'; Path=/; Secure; HttpOnly; 
 const fields={'Cache-Control':'private, no-store, max-age=0','Referrer-Policy':'no-referrer',
  'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow, noarchive',
  'Cross-Origin-Resource-Policy':'same-origin','Cross-Origin-Opener-Policy':'same-origin',
- 'Permissions-Policy':'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
+ 'Permissions-Policy':'camera=(), microphone=(self), geolocation=()', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
 const answer=(status,body=null,headers={})=>new Response(body,{status,headers:{...fields,...headers}})
 const digest=async(c,kind,value)=>{
  const data=new TextEncoder().encode(JSON.stringify(['phone-desk-web/v1',c.scope,c.origin,kind,value]))
@@ -25,9 +28,10 @@ const digest=async(c,kind,value)=>{
 export async function dashboardCommand(c,q){
  if(!c.origin.startsWith('https://'))return 'The dashboard needs the HTTPS Worker address.'
  await c.sql(ddl).run()
+ await deviceSetup(c)
  if(q==='dashboard lock'){
-   await c.sql('DELETE FROM desk_web WHERE singleton=1').run()
-   return 'Dashboard locked. The browser session and any unused code are revoked. Close any open dashboard.'
+   await c.batch([c.sql('DELETE FROM desk_web WHERE singleton=1'),c.sql('DELETE FROM desk_device WHERE singleton=1')])
+   return 'Dashboard locked. The browser session and any unused code are revoked. App passkey and browser alerts removed. Close any open dashboard.'
  }
  if(q!=='dashboard')return 'Use dashboard for a new code or dashboard lock to revoke access.'
  await c.sql(c.pipelineSchema).run()
@@ -36,7 +40,7 @@ export async function dashboardCommand(c,q){
  ON CONFLICT(singleton) DO UPDATE SET kind='code',digest=excluded.digest,expires=excluded.expires`,key,c.n+3*minute).run()
  return ['**Your private dashboard**','Copy this one-time code, then [open Phone Desk](<'+c.origin+'/dashboard>).',
    '`'+code+'`','Expires in 3 minutes. Keep it private. Only enter it on your own Worker.',
-   'A new code replaces previous access. Use dashboard lock to revoke the session.'].join('\n')
+   'A new code replaces the session. Open Settings to pair a passkey. Dashboard lock removes app access, the passkey and browser alerts.'].join('\n')
 }
 function linked(note){
  const match=note.match(/^Review Phone Desk report #(\d+) in \/desk request:details \1$/)
@@ -51,10 +55,10 @@ async function snapshot(c,expires){
    sql('SELECT stamp,mail,tasks FROM desk_brief WHERE singleton=1').first().catch(()=>null),
    sql(`SELECT * FROM report_items WHERE expires>? AND received<=? AND COALESCE(request,'')!='desk-ignore'
      ORDER BY received DESC,seq DESC LIMIT 40`,n,n).all(),
-   sql(`SELECT note,due,state FROM reminders WHERE state IN ('pending','sending')
+   sql(`SELECT id,note,due,state FROM reminders WHERE state IN ('pending','sending')
      OR (state IN ('failed','uncertain') AND due>?) ORDER BY due LIMIT 8`,n-day).all(),
    sql('SELECT alias,stage,changed FROM opportunities ORDER BY changed DESC LIMIT 12').all(),
-   sql("SELECT kind,at_ms FROM health WHERE kind IN ('tick','owner_dm_start','week:start','week:runs','week:partial','week:stale') OR kind LIKE 'week:dm:%'").all()
+   sql("SELECT kind,at_ms FROM health WHERE kind IN ('tick','owner_dm_start','followups_paused','week:start','week:runs','week:partial','week:stale') OR kind LIKE 'week:dm:%'").all()
  ])
  const fresh=brief&&brief.stamp<=n+minute&&n-brief.stamp<=45*minute
  const tasks=fresh&&JSON.parse(brief.tasks),mail=fresh&&JSON.parse(brief.mail)
@@ -72,9 +76,10 @@ async function snapshot(c,expires){
  })
  const reminders=queue.results.map(r=>{
    const id=linked(r.note)
-   return {id,label:id?'Review report #'+id:r.note,due:r.due,state:r.state}
+   return {id,handle:r.id,label:id?'Review report #'+id:r.note,due:r.due,state:r.state}
  })
- return {now:n,expires,reports,tracker,reminders,scan:scan?.stamp??null,partial:!!scan?.partial,
+ const [todos,device]=await Promise.all([todoList(c),deviceStatus(c)])
+ return {todos,device,followups:!h.followups_paused,now:n,expires,reports,tracker,reminders,scan:scan?.stamp??null,partial:!!scan?.partial,
    brief:brief?.stamp??null,unread:count(mail?.unread),mailPartial:!!(mail?.more||mail?.checked<mail?.unread||mail?.li?.pending>0),
    tasks:tasks?{open:count(tasks.open),today:count(tasks.today),late:count(tasks.late),week:count(tasks.week)}:null,
    tick:h.tick??null,briefings:!!h.owner_dm_start,week}
@@ -82,34 +87,79 @@ async function snapshot(c,expires){
 export async function dashboardFetch(request,c){
  const url=new URL(request.url),path=url.pathname
  if(!c||url.protocol!=='https:'||url.search||url.origin!==c.origin)return answer(404)
+ if(request.method==='GET'){
+   const asset=installation(path)
+   if(asset)return answer(200,await asset[1],{'Content-Type':asset[0],...(path.endsWith('sw.js')?{'Service-Worker-Allowed':'/dashboard'}:{})})
+ }
  if(path==='/dashboard'&&request.method==='GET'){
    const nonce=random()
    return answer(200,dashboardPage(nonce),{'Content-Type':'text/html; charset=utf-8',
-     'Content-Security-Policy':fields['Content-Security-Policy']+"; connect-src 'self'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'"})
+     'Content-Security-Policy':fields['Content-Security-Policy']+"; connect-src 'self'; img-src 'self'; worker-src 'self'; manifest-src 'self'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'"})
  }
- if(!['/dashboard/login','/dashboard/data','/dashboard/logout'].includes(path)||request.method!=='POST')return answer(404)
+ if(!['/dashboard/login','/dashboard/data','/dashboard/logout','/dashboard/do','/dashboard/options','/dashboard/unlock'].includes(path)||request.method!=='POST')return answer(404)
  const headers=request.headers
+ const json=(data,extra={})=>answer(200,JSON.stringify(data),{'Content-Type':'application/json; charset=utf-8',...extra})
+ const payload=async()=>{
+   if(headers.get('Content-Type')!=='application/json'||Number(headers.get('Content-Length'))>16384||!request.body)return null
+   const reader=request.body.getReader(),decoder=new TextDecoder()
+   let size=0,raw=''
+   for(;;){
+     const {value,done}=await reader.read()
+     if(done)break
+     size+=value.length
+     if(size>16384){await reader.cancel();return null}
+     raw+=decoder.decode(value,{stream:true})
+   }
+   const b=JSON.parse(raw+decoder.decode())
+   return b&&typeof b==='object'&&!Array.isArray(b)?b:null
+ }
  if(headers.get('Origin')!==c.origin||headers.get('X-Phone-Desk')!=='1'||
     (headers.has('Sec-Fetch-Site')&&headers.get('Sec-Fetch-Site')!=='same-origin'))return answer(403)
  try{
+   if(path==='/dashboard/options'||path==='/dashboard/unlock'){
+     const body=await payload().catch(()=>null)
+     if(!body)return answer(400)
+     const value=random(),unlock=path.endsWith('unlock')
+     const result=await passkey(c,unlock?'unlock':'options',body,null,{digest:await digest(c,'app',value),expires:c.n+lifetime}).catch(()=>null)
+     if(!result)return answer(401)
+     return json(result,unlock?{'Set-Cookie':cookie(value,1800)}:{})
+   }
    if(path==='/dashboard/login'){
      const code=/^Bearer ([\w-]{32})$/.exec(headers.get('Authorization')||'')?.[1]
      if(!valid(code))return answer(401)
      const value=random()
      const result=await c.sql(`UPDATE desk_web SET kind='session',digest=?,expires=?
        WHERE singleton=1 AND kind='code' AND digest=? AND expires>?`,
-       await digest(c,'session',value),c.n+lifetime,await digest(c,'code',code),c.n).run()
+       await digest(c,'app',value),c.n+lifetime,await digest(c,'code',code),c.n).run()
      return result.meta.changes===1?answer(204,null,{'Set-Cookie':cookie(value,1800)}):answer(401)
    }
    const value=/(?:^|;\s*)__Host-desk=([\w-]{32})(?:;|$)/.exec(headers.get('Cookie')||'')?.[1]
    if(!valid(value))return answer(401)
-   const key=await digest(c,'session',value)
+   const key=await digest(c,'app',value)
    if(path==='/dashboard/logout'){
      await c.sql("DELETE FROM desk_web WHERE singleton=1 AND kind='session' AND digest=?",key).run()
      return answer(204,null,{'Set-Cookie':cookie('',0)})
    }
    const auth=await c.sql("SELECT expires FROM desk_web WHERE singleton=1 AND kind='session' AND digest=? AND expires>?",key,c.n).first()
    if(!auth)return answer(401)
+   if(path==='/dashboard/do'){
+     const b=await payload().catch(()=>null)
+     if(!b||typeof b.request!=='string'||!/^[0-9a-f-]{36}$/.test(b.request))return answer(400)
+     const claim=await c.sql('INSERT OR IGNORE INTO report_events VALUES(?,?,0)','app:'+b.request,c.n).run()
+     if(!claim.meta.changes)return answer(409)
+     let result
+     if(b.op==='passkey'&&['enroll','register','remove'].includes(b.value)){
+       if(b.value!=='remove'&&auth.expires-c.n<25*minute)return answer(409)
+       result=await passkey(c,b.value,b.payload,key).catch(()=>null)
+     }else if(b.op==='push'&&['key','subscribe','off','test'].includes(b.value)){
+       result=await webPush(c,b.value,b.payload).catch(()=>null)
+     }else{
+       const text=await appAction(c,b)
+       if(typeof text==='string')result={text:text.slice(0,5000)}
+     }
+     if(!result)return answer(400)
+     return json(result)
+   }
    const data=await snapshot(c,auth.expires)
    return answer(200,JSON.stringify(data),{'Content-Type':'application/json; charset=utf-8'})
  }catch{return answer(503)}

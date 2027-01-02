@@ -1,3 +1,4 @@
+import {notifyDevice} from './reports/device.mjs'
 import {dashboardCommand,dashboardFetch} from './reports/dashboard.mjs'
 import {internshipSignal,opportunityView,opportunityReply} from './reports/opportunities.mjs'
 import {appendFollowups,markFollowups} from './reports/followups.mjs'
@@ -582,9 +583,25 @@ async function privatePreview(env,n,view,original){
   if(tracker>=0&&details.length+original.length-tracker<1890)return details+'\n\n'+original.slice(tracker)
   return details
 }
-function webContext(env,origin,n){
+async function deviceContext(env){
+  const device=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(memoryScope(env)+'/'+env.DESK_SIGNING_KEY)))))
+  return {device,sql:(q,...params)=>db(env,q,...params),key:()=>sessionKey(env)}
+}
+async function pushNotice(env,kind){
+  if(!hasRoot(env))return
+  try{await notifyDevice(await deviceContext(env),kind)}catch{ /* Optional push never changes existing delivery counters. */ }
+}
+async function webContext(env,origin,n){
   if(!reportsReady(env)||!hasRoot(env)||![env.OWNER_ID,env.GUILD_ID,env.APP_ID,env.CHANNEL_ID].every(id=>idPattern.test(id||'')))return null
-  return {...coachContext(env,n,null),scope:memoryScope(env),origin,pipelineSchema}
+  return {...coachContext(env,n,null),...await deviceContext(env),scope:memoryScope(env),origin,pipelineSchema,
+    batch:queries=>env.DB.batch(queries),sensitive:sensitiveTurn,
+    run:async(name,args,id)=>{
+      const session=await reportSession(env,n,'web')
+      const result=await command({id,data:{name,options:Object.entries(args).map(([name,value])=>({name,value}))}},env,session,origin)
+      await session.flush()
+      return result
+    }
+  }
 }
 async function command(i,env,session,origin) {
   const opts=Object.fromEntries((i.data.options||[]).map(x=>[x.name,x.value]));
@@ -602,7 +619,7 @@ async function command(i,env,session,origin) {
         const q=typeof opts.request==='string'?opts.request.trim().toLowerCase():''
         if(!/[\r\n\0]/.test(opts.request)&&q.length<=250){
           if(!route&&(q==='dashboard'||q==='dashboard lock')){
-            const web=webContext(env,origin,n)
+            const web=await webContext(env,origin,n)
             return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
           }
           const c=coachContext(env,n,session)
@@ -739,6 +756,7 @@ async function alert(env,row,n) {
     } else if (r.status<500) state='failed';
   } catch { /* Network uncertainty stays visible. */ }
   await db(env,"UPDATE reminders SET state=?,next_try=? WHERE id=? AND state='sending'",state,next,row.id).run();
+  if(row.tries===0)await pushNotice(env,'reminder');
   if (state==='sent') await stamp(env,'alert',n);
   if (state==='uncertain') await metric(env,'unclear',n);
   if (state==='uncertain'||state==='failed') await metric(env,'reminder_error',n);
@@ -1499,6 +1517,7 @@ async function ownerDM(env,n){
   if(suggested.length&&['sent','uncertain'].includes(state))
     await markFollowups(followupContext(env,n),suggested).catch(()=>{});
   if(slot)await recordWindow(env,slot,state,mode).run().catch(()=>{});
+  if(slot&&state==='sent')await pushNotice(env,'briefing');
   if(weekly&&state==='sent')await stamp(env,'week:shared',n).catch(()=>{});
   return state;
 }
@@ -1620,7 +1639,7 @@ export default {
     const url=new URL(request.url)
     if(url.pathname==='/dashboard'||url.pathname.startsWith('/dashboard/')){
       let web=null
-      try{web=webContext(configured(env),url.origin,Date.now())}catch{}
+      try{web=await webContext(configured(env),url.origin,Date.now())}catch{}
       return dashboardFetch(request,web)
     }
     if(request.method==='POST'&&new URL(request.url).pathname==='/report-feed'){

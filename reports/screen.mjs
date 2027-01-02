@@ -2,7 +2,9 @@
 export function dashboardPage(nonce){
  return String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Phone Desk · Personal dashboard</title>
+<title>Phone Desk · Personal assistant</title>
+<meta name="theme-color" content="#103638"><link rel="manifest" href="/dashboard/app.webmanifest">
+<link rel="icon" href="/dashboard/icon-192.png"><link rel="apple-touch-icon" href="/dashboard/icon-192.png">
 <style nonce="${nonce}">
 :root{--ink:#132e32;--teal:#086e62;--muted:#54696b;--bg:#f3f6f4;--edge:#dce5e1;--mint:#d9f3e9;--warm:#fbe9cf}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -52,6 +54,71 @@ main{padding:18px 16px 30px}header{padding-bottom:15px}.title{margin:21px 0 16px
 .sign{grid-template-columns:minmax(0,1fr);max-width:470px}.art{padding:20px 26px;flex-direction:row;align-items:center}.art>svg{max-width:95px;min-width:0;height:75px}.art .brand{white-space:nowrap}.art>div:last-child{display:none}
 form{padding:28px 25px 32px}form h1{font-size:29px}#gate{padding:15px}}
 @media(max-width:520px){header{flex-wrap:wrap;gap:10px}.title{display:block}.stat{padding:14px 12px}.stat span,.stat small{font-size:12px}.cards{gap:9px}.btn{padding:9px 12px}.menu{display:grid;grid-template-columns:repeat(5,1fr);gap:0}.menu button{flex-direction:column;font-size:11px;padding:8px 2px}.art{padding:16px 20px}aside{padding:15px 7px 8px}aside .brand{padding-left:10px}form{padding:25px 20px}}
+/* Application shell */
+:root{--paper:#fff;--bg:#f5f7f6;--raised:#eef4f1;--accent:#c3f1dd;--ink:#123536}
+html[data-theme=Dark]{color-scheme:dark;--bg:#0d1e22;--paper:#162d31;--raised:#224046;--edge:#305057;--ink:#edf7f3;--muted:#aac3c3;--teal:#8adfc8}
+body{font-family:Inter,ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body:has(dialog[open]){overflow:hidden}
+main{min-width:0;padding-top:24px}
+.panel,.stat,.btn,dialog,.sign,input,select,textarea{background:var(--paper);color:var(--ink)}
+.sign{box-shadow:0 22px 75px #0733331c}
+#gate{background:var(--bg)}.art{background:linear-gradient(150deg,#0b4a46,#0b2c32)}
+#access .btn{margin:12px 0 8px}#access #unlock{margin:8px 0 19px}
+#access label{margin-top:15px}#message{color:var(--teal)}
+.btn{min-height:42px;border-color:var(--edge);transition:background .16s}
+.btn:hover,.shortcut:hover,.stat:hover{background:var(--raised)}.btn.primary{background:#08695c;color:#fff;border-color:#08695c}
+.btn.primary:hover{background:#09564e}
+html[data-theme=Dark] .btn.primary{background:#91e5c8;color:#0c3333}
+.btn.chip{font-size:13px;padding:8px 12px;min-height:38px}
+.quiet{font-size:13px;font-weight:600;color:var(--teal);padding:8px 3px}
+a,.more{color:var(--teal)}.row,.group .split{border-color:var(--edge)}
+#app{grid-template-columns:226px minmax(0,1fr)}
+aside{gap:24px;overflow:auto;padding:26px 16px 20px;background:#0d3537}
+.menu{gap:3px}.menu button{padding:11px 14px;gap:13px}.menu button:nth-child(6){order:-1;margin:3px 0 11px;background:#245455;color:#f3fffa}
+.menu button:nth-child(6)[aria-current=page]{background:#c7f4df;color:#163833}
+.menu button:last-child{display:none}
+header{border:0;padding:0}.title{margin:23px 0}.title p:empty{display:none}
+#heading{outline:none}.stats-icon{width:18px;height:18px}
+.stat:first-child{background:var(--paper);color:var(--ink)}
+.stat:first-child small{color:var(--muted)}
+.stat:first-child b,.stat b{color:var(--teal)}
+.stat b{font-size:31px}.stat small{font-weight:450}
+.panel,.stat{box-shadow:0 2px 3px #18343204}
+#hero{overflow:hidden;position:relative;border-radius:22px;padding:27px 30px;margin-bottom:18px;background:#103f40;color:white;isolation:isolate}
+#hero p{max-width:62%;font-size:22px;font-weight:600;letter-spacing:-.03em;line-height:1.3}
+#hero svg{position:absolute;height:100%;width:54%;right:0;bottom:0;z-index:-1;mask-image:linear-gradient(to right,transparent,#000 47%)}
+#hero .btn{background:#c4f4df;border:0;color:#153637;margin-top:17px}
+#hero .btn:hover{background:white}
+textarea{font:inherit;resize:vertical;width:100%;border-radius:12px;border:1px solid var(--edge);padding:13px;min-height:100px;margin-top:12px}
+.actions{margin-top:13px;gap:8px}.actions input{flex:1;min-width:135px}
+.actions b{text-transform:capitalize;font-size:13px}.actions select{max-width:100%;flex:1;min-width:120px}
+.stack input,select{max-width:100%}.task{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:500}
+.task input{accent-color:var(--teal);width:18px;height:18px;flex:none}
+dialog{padding:22px;width:min(540px,94vw);max-height:85svh;border-radius:20px;border:1px solid var(--edge);box-shadow:0 16px 80px #071f2544}
+dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
+#body{margin-top:15px}.answer,.bubble{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat{max-width:850px;margin:auto}.messages{overflow-y:auto;min-height:23vh;max-height:46svh;display:flex;flex-direction:column;gap:14px;padding:18px 4px}
+.bubble{padding:14px 18px;border-radius:18px 18px 18px 4px;max-width:91%;background:var(--raised);align-self:flex-start}
+.bubble.you{background:#116b61;color:#fff;align-self:flex-end;border-radius:18px 18px 4px 18px}
+.chat textarea{min-height:75px}.chat .meta{margin-top:12px}.chat .actions:first-child{margin-top:0}
+#notice:not(:empty){position:sticky;top:10px;z-index:4;padding:11px 15px;border-radius:12px;background:#c2f1df;color:#15423c;margin-bottom:14px;overflow-wrap:anywhere}
+.menuGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.shortcut{display:flex;flex-direction:column;text-align:left;align-items:start;font-weight:650;gap:14px}
+.shortcut svg{width:25px;height:25px;color:var(--teal)}
+@media(max-width:820px){
+ #app{display:block}aside{position:fixed;top:auto;bottom:0;left:0;right:0;z-index:5;background:var(--paper);border-top:1px solid var(--edge);padding:5px 6px calc(5px + env(safe-area-inset-bottom));height:auto}
+ aside .brand{display:none}.menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+ .menu button{display:none;color:var(--muted);font-size:11px;padding:8px 2px;flex-direction:column;gap:4px}
+ .menu button:nth-child(-n+3),.menu button:nth-child(6),.menu button:last-child{display:flex}
+ .menu button:nth-child(6){order:0;margin:0;background:transparent;color:var(--muted)}
+ .menu button:nth-child(3),.menu button:last-child{order:1}.menu button:hover{background:var(--raised)}
+ .menu button[aria-current=page]{background:var(--accent);color:#0c4543}
+ main{padding:17px 14px calc(90px + env(safe-area-inset-bottom))}header .btn{font-size:12px;padding:7px 9px;min-height:36px}
+ header{flex-wrap:wrap;gap:8px}header .inline{gap:5px}header .meta{font-size:12px}
+ .title{margin:18px 0}#hero{padding:19px}#hero p{font-size:18px;max-width:72%}#hero svg{width:61%}
+ .chat .actions select{font-size:13px}.messages{max-height:41svh}.chat{padding:14px}
+ .task{font-size:14px}.inline{overflow-wrap:anywhere}.stat{padding:15px 13px}
+ input,textarea{font-size:16px}footer{margin-top:18px}
+}
 </style></head><body>
 <div id="gate"><div class="sign">
 <section class="art"><div class="brand">Phone Desk</div>
@@ -62,17 +129,30 @@ form{padding:28px 25px 32px}form h1{font-size:29px}#gate{padding:15px}}
 <g stroke="#b1d2ca" stroke-width="6" stroke-linecap="round"><path d="M106 132h99M106 156h70M106 180h48"/></g></g>
 <circle cx="224" cy="190" r="54" fill="#113c3c"/><circle cx="224" cy="190" r="47" fill="#f8cc84"/><path d="M224 161v29l19 10" stroke="#103638" stroke-width="6" stroke-linecap="round"/><circle cx="63" cy="90" r="23" fill="#62dbc4"/><path d="m53 90 7 7 13-15" stroke="#103638" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
 <div><h2>Your day in one place.</h2><p>Review deadlines, follow up on opportunities and check when your inbox last synced.</p></div></section>
-<form id="access" autocomplete="off"><div class="kicker">Private dashboard</div><h1>Welcome back</h1>
-<p>In your private Discord channel, run</p><code>/desk request:dashboard</code>
+<form id="access" autocomplete="off"><div class="kicker">Private assistant</div><h1>Welcome back</h1>
+<p><button type="button" class="btn" id="unlock">Sign in with a passkey</button></p>
+<p>First time? In your private Discord channel, run</p><code>/desk request:dashboard</code>
 <label for="pass">One-time code</label><input type="password" required id="pass" minlength="32" maxlength="32" autocomplete="one-time-code" spellcheck="false" placeholder="Paste your code from Discord">
-<button type="submit" class="btn primary">Open dashboard →</button><small>Use the code within 3 minutes. Your session lasts 30 minutes.</small><p id="message" role="status"></p></form>
+<button type="submit" class="btn primary">Open Phone Desk →</button><small>Use the code within 3 minutes. Your session lasts 30 minutes.</small><p id="message" role="status"></p></form>
 </div></div>
 <div id="app" hidden><aside><div class="brand">Phone Desk</div><nav aria-label="Dashboard" class="menu"></nav>
-<div class="sidefoot"><b>Private session</b>Read-only access<br>Pakistan time · UTC+5</div></aside>
-<main><header class="split"><span id="date" class="meta"></span><div class="inline"><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
+<div class="sidefoot"><b>Private session</b>Owner access<br>Pakistan time · UTC+5</div></aside>
+<main><header class="split"><span id="date" class="meta"></span><div class="inline"><button hidden class="btn" id="install">Install</button><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
 <div class="title"><h1 tabindex="-1" id="heading"></h1><p id="subtitle"></p></div>
+<div id="notice" role="status"></div>
+<div id="hero" hidden><svg viewBox="0 0 450 170" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#146e6b"/><stop offset="1" stop-color="#89c9b4"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0h450v170H0z"/>
+<circle cx="344" cy="76" r="54" fill="#ffdaa1"/><circle cx="344" cy="76" r="65" fill="none" stroke="#fef1d8" opacity=".4"/>
+<path d="M0 91Q79 35 191 96T390 82L450 61V170H0" fill="#71b4a5"/>
+<path d="M0 100Q83 149 202 91T405 120L450 141V170H0" fill="#338781"/>
+<path d="M0 143Q90 95 220 130T450 84V170H0" fill="#14605c"/>
+<path d="M0 165Q112 104 250 150T450 119V170H0" fill="#0c4546"/>
+<path d="M228 38q8 0 11 6 3-6 11-6m-4-14q6 0 9 4 3-4 8-4m-65 25q5 0 8 4 3-4 8-4" fill="none" stroke="#d5f1dc" stroke-width="2"/>
+</svg><p id="lead"></p><button class="btn" id="plan">Plan my day ↗</button></div>
 <div id="warning" role="status"></div><div id="content"></div>
 <footer><small id="sync"></small><div class="inline"><a href="https://mail.google.com/mail/u/0/#inbox" rel="noreferrer" target="_blank">Gmail ↗</a><a href="https://tasks.google.com/" rel="noreferrer" target="_blank">Google Tasks ↗</a><a href="https://www.linkedin.com/notifications/" rel="noreferrer" target="_blank">LinkedIn ↗</a></div></footer></main></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div class="split"><h2 id="sheetTitle"></h2><button class="btn" id="close">Close</button></div><div id="body"></div></dialog>
 <script nonce="${nonce}">
 (${dashboardClient.toString()})();
 </script></body></html>`
@@ -100,17 +180,320 @@ function dashboardClient(){
  }
  $('refresh').prepend(icon('M20 11a8 8 0 1 0-2 6 M20 4v7h-7'))
  const sections=[
-   ['Overview','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','What needs attention','Your latest scans, upcoming dates and open reminders.'],
-   ['Schedule','M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M7 15h3 M14 15h3','Schedule','Check dates in the original email before making plans.'],
+   ['Home','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','Today',''],
+   ['Planner','M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M7 15h3 M14 15h3','Planner','Your tasks, reminders and dates from email. All times are in Pakistan time.'],
    ['Inbox','M3 4h18v16H3z M3 6l9 7 9-7','Inbox','Up to 40 recent reports from read and unread mail.'],
    ['Career','M3 7h18v14H3z M9 7V3h6v4 M3 12h18 M11 12v3h2v-3','Opportunities','Your tracker and recent leads from email. Check each listing for current availability.'],
-   ['Health','M2 12h5l3-8 4 16 3-8h5','System health','Review sync times, scheduled checks and delivery progress.']
+   ['Health','M2 12h5l3-8 4 16 3-8h5','System health','Review sync times, scheduled checks and delivery progress.'],
+   ['Chat','M4 3h16v14H9l-5 4z M8 8h8 M8 12h5','Ask Phone Desk',''],
+   ['Academics','M2 9l10-5 10 5-10 5z M6 12v5q6 5 12 0v-5 M22 9v7','Academics','Review coursework and plan study sessions.'],
+   ['LinkedIn','M4 21v-6h4v6 M12 21V10h4v11 M4 7h4V3H4z M16 14q5-7 5 2v5','LinkedIn','Messages, invitations and job updates from email.'],
+   ['Alerts','M5 16h14l-2-4V8a5 5 0 0 0-10 0v4z M10 20h4','Notifications','Choose how to hear from Phone Desk.'],
+   ['Settings','M3 6h5m4 0h9 M3 18h10m4 0h4 M8 4h4v4H8z M13 16h4v4h-4z','Settings','Manage access, preferences and memory.'],
+   ['More','M4 12h1m6 0h1m6 0h1','More','']
  ]
  let data=null,tab=0,timer,deadline=0,version=0
  const nav=document.querySelector('nav')
  const button=(label,fn,cls='more')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b}
- function go(index){tab=index;render();$('heading').focus({preventScroll:true});window.scrollTo(0,0)}
+ function go(index){voice?.abort();closeSheet();status('');tab=index;render();$('heading').focus({preventScroll:true});window.scrollTo(0,0)}
  sections.forEach(([label,path],i)=>{const btn=button(label,()=>go(i),'');btn.prepend(icon(path));nav.append(btn)})
+ let chat=[],draft='',busy=false,installPrompt,voice,method='ask',selected=null,sessionId=0
+ const byName=(tag,name,placeholder='',max=140)=>{
+   const node=el(tag)
+   node.setAttribute('aria-label',name);node.placeholder=placeholder||name;node.maxLength=max
+   return node
+ }
+ const input=(title,placeholder,max)=>byName('input',title,placeholder,max)
+ const select=(name,choices)=>{
+   const node=el('select')
+   node.setAttribute('aria-label',name)
+   for(const entry of choices){
+     const [key,text]=Array.isArray(entry)?entry:[entry,entry]
+     const opt=el('option','',text);opt.value=key;node.append(opt)
+   }
+   return node
+ }
+ const toolbar=(...children)=>{const box=el('div','inline actions');box.append(...children);return box}
+ const chip=(label,fn)=>button(label,fn,'btn chip')
+ const primary=(label,fn)=>button(label,fn,'btn primary')
+ const compact=text=>text.replace(/\*\*/g,'').replace(/\x60/g,'').replace(/<t:(\d+):\w>/g,(_,s)=>time(+s*1000))
+ function output(node,text){
+   const parts=compact(text).split(/(\[(?:Open )?Gmail(?: thread)?\]\(<https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]+>\))/gi)
+   for(const part of parts){
+     const href=part.match(/^\[(?:Open )?Gmail(?: thread)?\]\(<(https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]+)>\)$/i)
+     if(href){
+       const a=el('a','','Open Gmail ↗');a.href=href[1];a.target='_blank';a.rel='noreferrer noopener';node.append(a)
+     }else node.append(el('span','',part))
+   }
+ }
+ function closeSheet(){
+   $('sheet').close?.()
+   $('body').replaceChildren()
+   $('sheetTitle').textContent=''
+ }
+ $('close').onclick=closeSheet
+ function sheet(title,...items){
+   $('sheetTitle').textContent=title;$('body').replaceChildren(...items)
+   if(!$('sheet').open)$('sheet').showModal?.()
+ }
+ const status=text=>{$('notice').textContent=text}
+ async function request(path,body){
+   const reply=await fetch('/dashboard/'+path,{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',
+     headers:{'X-Phone-Desk':'1','Content-Type':'application/json'},body:JSON.stringify({...body,request:crypto.randomUUID()}),
+     signal:AbortSignal.timeout(36000)})
+   if(reply.status===401&&path==='do'){clear('Session ended. Sign in again.');throw Error('Session ended.')}
+   if(reply.status===409)throw Error('Already used or too late. Refresh or sign in again.')
+   if(!reply.ok)throw Error('Could not complete this request. Check your input and refresh before retrying.')
+   return reply.json()
+ }
+ const perform=(op,value,other={})=>request('do',{op,value,...other})
+ async function action(label,op,value,other={},change=false){
+   if(busy||!data)return
+   const token=sessionId
+   busy=true;status('Working…')
+   try{
+     const r=await perform(op,value,other)
+     if(token!==sessionId)return
+     if(document.hidden&&!change){status('Open the request again to see its result.');return}
+     if(change){
+       closeSheet();await load()
+       if(token!==sessionId)return
+     }
+     status('')
+     const answer=el('div','answer');output(answer,r.text)
+     if(value==='draft'&&op==='report'){
+       const draftText=compact(r.text).split('\n\n')[2]
+       if(draftText)answer.append(el('p','meta','Copy text copies the reply only.'))
+     }
+     const copy=chip('Copy text',async()=>{
+       try{await navigator.clipboard.writeText(value==='draft'&&op==='report'?compact(r.text).split('\n\n')[2]||compact(r.text):compact(r.text));copy.textContent='Copied'}
+       catch{copy.textContent='Select text to copy'}
+     })
+     const controls=toolbar(copy)
+     if(other.ref&&(['summary','draft'].includes(value)||op==='question'))controls.append(chip('Remind me',()=>reminder(other.ref)))
+     if(value==='ignore')controls.append(chip('Undo',()=>action('Restore','report','restore',{ref:other.ref},true)))
+     if(document.hidden)return
+     if(change&&r.text.length<115&&value!=='ignore')status(compact(r.text))
+     else sheet(label,answer,controls)
+   }catch(e){if(token===sessionId){status('');sheet('Check this action',el('p','',e.message))}}
+   finally{busy=false}
+ }
+ const read=(title,v)=>chip(title,()=>action(title,'read',v))
+ const info=(title,v)=>chip(title,()=>action(title,'info',v))
+ function reminder(ref=null){
+   const report=reportBy(ref)
+   const note=input('Reminder note','What should I remind you about?')
+   const date=input('Time in Pakistan');date.type='datetime-local'
+   date.value=new Date(data.now+6*3600000).toISOString().slice(0,16)
+   const body=el('div','stack')
+   if(report)body.append(el('strong','',report.title))
+   else body.append(note)
+   const save=()=>action('Reminder','remind',date.value,{ref,note:note.value},true)
+   body.append(el('span','meta','Pakistan time · within 30 days'),date,primary('Save reminder',save))
+   if(report){
+     const quick=toolbar(chip('In 30 min',()=>action('Reminder','remind','in 30m',{ref},true)))
+     if(report.due)for(const s of ['30m','2h','1d'])quick.append(chip(s+' before deadline',()=>action('Reminder','remind',s+' before deadline',{ref},true)))
+     body.append(quick)
+   }
+   body.append(el('p','meta','Checked every 5 minutes. Keep notes non-sensitive.'))
+   sheet('New reminder',body)
+ }
+ function taskPanel(){
+   const p=panel('My tasks','Private Phone Desk list · separate from Google Tasks')
+   const field=input('New task','Add a task…')
+   const add=()=>{if(field.value.trim())action('Task','todo',field.value.trim(),{},true)}
+   field.onkeydown=e=>{if(e.key==='Enter')add()}
+   p.append(toolbar(field,primary('Add',add)))
+   for(const t of data.todos){
+     const line=el('div','row split')
+     const check=el('input');check.type='checkbox';check.checked=t.done
+     check.onchange=()=>{check.checked=t.done;action('Task','task',t.done?'open':'done',{ref:t.id},true)}
+     const label=el('label','task');label.append(check,el(t.done?'s':'span','',t.label))
+     line.append(label,button('Remove',()=>{if(confirm('Remove this task?'))action('Task','task','remove',{ref:t.id},true)},'quiet'))
+     p.append(line)
+   }
+   return p
+ }
+ function reportControls(row,id){
+   const x=reportBy(id)
+   if(!x)return
+   const run=(label,v,write=false)=>chip(label,()=>action(label,'report',v,{ref:id},write))
+   const line=toolbar(run('Summary','summary'),run('Draft reply','draft'),chip('Remind me',()=>reminder(id)))
+   if(!data.tracker.some(r=>r.id===id))line.append(run('Track','save',true))
+   else line.append(chip('In tracker ↗',()=>go(3)))
+   line.append(chip('Ask about this',()=>{selected=id;method='ask';go(5)}))
+   line.append(chip('Hide',()=>{if(confirm('Hide this report from active lists? Existing reminders will stay.'))action('Hide report','report','ignore',{ref:id},true)}))
+   row.append(line)
+ }
+ function trackerControls(row,r){
+   const stage=select('Update stage',['saved','applied','interview','offer','closed'])
+   stage.value=r.stage
+   const change=remove=>{
+     if(remove&&!confirm('Remove from the tracker? Reminders stay unchanged.'))return
+     const op=r.id?(remove?'report':'stage'):'alias'
+     action('Tracker',op,remove?(r.id?'untrack':'remove'):stage.value,{ref:r.id||r.alias},true)
+   }
+   row.append(toolbar(stage,chip('Update',()=>change(false)),button('Remove',()=>change(true),'quiet')))
+ }
+ function workspace(root){
+   const p=panel('Study assistant','Use a short assignment brief with no personal details. Check the result against your course instructions.')
+   const field=byName('textarea','Study brief','Paste the requirements or describe a concept…',1000)
+   const mode=select('Study mode',[['plan','Make a checklist'],['explain','Explain a concept'],['tests','Suggest test cases'],['review','Review my work']])
+   p.append(field,toolbar(mode,primary('Get help',()=>action('Study assistant','study',field.value,{mode:mode.value}))))
+   const q=panel('University mail','From your retained reports')
+   const rows=data.reports.filter(x=>x.kind==='study')
+   rows.forEach(x=>report(x,q))
+   if(!rows.length)empty(q,'No university reports in the latest scan. Check your course portal for other work.')
+   const cols=el('div','columns'),side=el('div','stack')
+   side.append(p,taskPanel());cols.append(side,q);root.append(cols)
+ }
+ function network(root){
+   const p=panel('LinkedIn notices','Only notifications received through Gmail appear here.')
+   const rows=data.reports.filter(x=>x.linkedin)
+   rows.forEach(x=>report(x,p))
+   if(!rows.length)empty(p,'No LinkedIn reports in the current inbox view.')
+   const q=panel('Write a message','Describe your goal without names, contact details or links. You review and send it yourself.')
+   const field=byName('textarea','Message brief','Thank someone for sharing an internship…',500)
+   q.append(field,toolbar(primary('Draft message',()=>action('Draft','draft',field.value))))
+   const cols=el('div','columns');cols.append(p,q);root.append(cols)
+ }
+ function preferences(root){
+   const prefs=panel('Personalization','Save only what you choose. Set your goal, style and preferred language individually.')
+   for(const [key,options] of Object.entries({goal:['ai engineering','machine learning','software engineering','internships','coursework','data science','research','open source'],language:['english','roman urdu','urdu','auto'],style:['concise','detailed','step by step']})){
+     const field=select(key,options)
+     prefs.append(toolbar(el('b','',key),field,chip('Save '+key,()=>action('Preferences','profile',field.value,{mode:key}))))
+   }
+   const skills=input('Skills','python, sql, git')
+   prefs.append(toolbar(skills,chip('Save skills',()=>action('Preferences','profile',skills.value,{mode:'skills'}))),toolbar(read('My profile','profile'),read('Supported skills','profile help')))
+   const memory=panel('Conversation memory','General chat uses up to 6 exchanges over 24 hours. Clearing memory also removes preferences and report selections.')
+   const forget=v=>{if(confirm('Clear chat memory, profile and report selections?')){chat=[];draft='';selected=null;action('Memory','memory',v,{},true)}}
+   memory.append(toolbar(info('Check memory','memory'),chip('Enable',()=>action('Memory','memory','on')),chip('Clear',()=>forget('forget')),chip('Clear & pause',()=>forget('off'))))
+   const security=panel('Sign-in','Pair a passkey in the first five minutes after login. Your device handles the screen lock. Discord remains available for recovery.')
+   security.append(toolbar(data.device.passkey?chip('Remove passkey',()=>{if(confirm('Remove app access for this passkey?'))action('Passkey','passkey','remove',{},true)}):primary('Create passkey',()=>authenticate(true))))
+   const appearance=panel('Appearance')
+   appearance.append(toolbar(...['Light','Dark','System'].map(x=>chip(x,()=>theme(x)))))
+   const ai=panel('AI usage','Chat defaults to Cloudflare. Other providers require an explicit selection.')
+   ai.append(toolbar(info('Models','models'),info('Usage today','usage')))
+   const cols=el('div','columns'),left=el('div','stack'),right=el('div','stack')
+   left.append(prefs,memory);right.append(security,appearance,ai);cols.append(left,right);root.append(cols)
+ }
+ function alerts(root){
+   const a=panel('Morning & evening','Private Discord briefings at 8 AM and 8 PM PKT. Priority alerts are separate.')
+   a.append(toolbar(chip(data.briefings?'Pause briefings':'Resume briefings',()=>action('Briefings','briefings',data.briefings?'pause':'resume',{},true)),
+     chip(data.followups?'Pause suggestions':'Enable suggestions',()=>action('Suggestions','briefings',data.followups?'followups off':'followups on',{},true))),
+     toolbar(read('Latest briefing','briefing'),read('Follow-ups','followups'),chip('Delivery history',()=>go(4))))
+   const p=panel('Browser alerts',data.device.push?'One browser is registered. Alerts contain no personal details.':'Get a generic notification for due reminders and accepted briefings on one browser.')
+   p.append(toolbar(primary(data.device.push?'Use this browser':'Enable alerts',enablePush)))
+   if(data.device.push)p.append(toolbar(chip('Send test',()=>action('Test alert','push','test')),chip('Turn off',()=>action('Alerts','push','off',{},true))))
+   const android=panel('Android · AgentRing','Controls existing urgent alerts. Voice calls can be switched off here.')
+   android.append(toolbar(info('Status','android'),...['enable','pause','test','calls-off'].map(v=>chip(({enable:'Enable',pause:'Pause',test:'Test notification','calls-off':'Calls off'})[v],()=>action('Android','notification',v)))))
+   const cols=el('div','columns'),left=el('div','stack');left.append(a,android);cols.append(left,p);root.append(cols)
+ }
+ function chatView(root){
+   const p=el('section','panel chat'),log=el('div','messages')
+   log.setAttribute('aria-live','polite')
+   for(const item of chat){
+     const row=el('div',item.you?'bubble you':'bubble')
+     output(row,item.text);log.append(row)
+   }
+   if(!chat.length){
+     log.append(el('h2','','How can I help?'),el('p','meta','Ask about your day, work through a concept or follow up on a report.'))
+   }
+   const box=byName('textarea','Message','Ask Phone Desk…',selected?190:1000)
+   box.value=draft;box.oninput=()=>{draft=box.value}
+   const provider=select('AI provider',[['ask','Cloudflare · Auto'],['quick','Cloudflare · Quick'],['groq','Groq · New prompt'],['code','Gemini · Code only']])
+   provider.value=method;provider.onchange=()=>{method=provider.value;render()}
+   const send=async message=>{
+     const v=message.trim()
+     if(!v||busy||!data)return
+     const token=sessionId,ref=selected
+     busy=true;chat.push({you:true,text:(ref?'#'+ref+' · ':'')+v});draft='';render()
+     try{
+       const r=await (ref?perform('question',v,{ref}):perform('chat',v,{mode:method}))
+       if(token===sessionId)chat.push({text:r.text})
+     }catch(e){if(token===sessionId)chat.push({text:e.message})}
+     finally{busy=false;if(token===sessionId&&data&&tab===5)render()}
+   }
+   box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(box.value)}}
+   if(busy)log.append(el('p','meta','Working…'))
+   const controls=toolbar(primary('Send ↑',()=>send(box.value)))
+   if(selected)controls.prepend(chip('Report #'+selected+' ×',()=>{selected=null;draft='';render()}))
+   else controls.prepend(provider)
+   const mic=chip('Dictate',()=>{
+     const SR=window.SpeechRecognition||window.webkitSpeechRecognition
+     if(!SR||!('processLocally' in SR.prototype)){status('Use the microphone on your keyboard to dictate on this device.');box.focus();return}
+     try{
+       voice=new SR();voice.lang='en-US';voice.processLocally=true
+       voice.onresult=e=>{box.value=draft=(box.value+' '+e.results[0][0].transcript).trim().slice(0,box.maxLength)}
+       voice.onerror=()=>status('Local speech unavailable. Try your keyboard microphone.')
+       voice.onend=()=>{mic.textContent='Dictate';voice=null}
+       voice.start();mic.textContent='Listening…'
+     }catch{status('Local dictation unavailable. Try your keyboard microphone.')}
+   })
+   controls.append(mic)
+   if(!selected&&['ask','quick'].includes(method))p.append(toolbar(...['Plan','Internships','Followups','My reminders'].map(v=>chip(v,()=>send(v)))))
+   p.append(log,box,controls,el('p','meta',selected?'Questions use filtered email excerpts. Check the original before acting.':method==='code'?'Only non-sensitive software questions. Free prompts may be reviewed.':'Keep private identifiers out of chat. Use the app controls to make changes.'))
+   if(chat.length)p.append(button('Clear screen',()=>{chat=[];render()},'quiet'))
+   root.append(p);log.scrollTop=log.scrollHeight
+ }
+ function more(root){
+   const menu=el('div','menuGrid')
+   for(const i of [3,6,7,8,4,9]){
+     const b=button(sections[i][0],()=>go(i),'panel shortcut')
+     b.prepend(icon(sections[i][1]));menu.append(b)
+   }
+   root.append(menu)
+ }
+ function theme(name){
+   document.documentElement?.setAttribute('data-theme',name==='System'?(window.matchMedia?.('(prefers-color-scheme: dark)').matches?'Dark':'Light'):name)
+   try{if(name!=='System')window.localStorage.setItem('desk-theme',name);else window.localStorage.removeItem('desk-theme')}catch{}
+ }
+ function initTheme(){
+   let name='System'
+   try{name=window.localStorage.getItem('desk-theme')||name}catch{}
+   document.documentElement?.setAttribute('data-theme',name==='System'?(window.matchMedia?.('(prefers-color-scheme: dark)').matches?'Dark':'Light'):name)
+ }
+ initTheme()
+ const from64=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0))
+ async function authenticate(create=false){
+   if(!window.PublicKeyCredential?.prototype?.toJSON){$('message').textContent='Passkeys unavailable here. Use a Discord code.';status('Use your regular browser to create a passkey.');return}
+   const token=sessionId
+   try{
+     const opts=create?await perform('passkey','enroll'):await request('options',{})
+     opts.challenge=from64(opts.challenge)
+     if(create)opts.user.id=from64(opts.user.id)
+     const cred=await navigator.credentials[create?'create':'get']({publicKey:opts})
+     if(!cred||!cred.toJSON||token!==sessionId)throw Error()
+     if(create){
+       const r=await perform('passkey','register',{payload:cred.toJSON()})
+       if(token===sessionId){await load();status(r.text)}
+     }else{await request('unlock',cred.toJSON());await load()}
+   }catch{
+     const msg=create?'Could not register. Sign in with a fresh Discord code, then retry in your regular browser.':'No passkey verified. Try again or use your Discord code.'
+     if(create)status(msg);else $('message').textContent=msg
+   }
+ }
+ $('unlock').onclick=()=>authenticate()
+ async function enablePush(){
+   if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){status('Browser alerts unavailable. Try Chrome or AgentRing.');return}
+   if(data.device.push&&!confirm('Replace the registered browser with this one?'))return
+   try{
+     if(await Notification.requestPermission()!=='granted'){status('Notifications are disabled in browser settings.');return}
+     const r=await perform('push','key'),reg=await navigator.serviceWorker.getRegistration('/dashboard')
+     if(!reg?.active)throw Error()
+     let sub=await reg.pushManager.getSubscription()
+     if(sub&&String(new Uint8Array(sub.options.applicationServerKey))!==String(from64(r.publicKey))){await sub.unsubscribe();sub=null}
+     if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:from64(r.publicKey)})
+     const saved=await perform('push','subscribe',{payload:sub.toJSON()})
+     await load();status(saved.text)
+   }catch{status('Could not enable alerts. Check permissions or use AgentRing.')}
+ }
+ if(window.navigator?.serviceWorker)window.navigator.serviceWorker.register('/dashboard/sw.js',{scope:'/dashboard'}).catch(()=>{})
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false})
+ $('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}}
+
+
+ $('plan').onclick=()=>action('Today’s plan','read','plan')
  const formats=new Map()
  function fmt(value,opts){
    const key=JSON.stringify(opts)
@@ -137,12 +520,7 @@ function dashboardClient(){
  }
  const empty=(p,text)=>p.append(el('p','empty',text))
  const reportBy=id=>data.reports.find(x=>x.id===id)
- const commands=(row,id)=>{
-   if(!id)return
-   const line=el('div','line')
-   line.append(el('span','meta','In Discord'),el('code','','/desk request:details '+id))
-   row.append(line)
- }
+ const commands=reportControls
  function report(x,p){
    const row=el('details','row'),title=el('summary')
    title.append(el('strong','',x.title))
@@ -166,7 +544,10 @@ function dashboardClient(){
      line.append(tag(issue?r.state:r.type,issue||past?'warm':''),el('span','meta',time(r.due)+(past?' · past due time':'')))
      row.append(el('strong','',r.title),line)
      if(r.id)commands(row,r.id)
-     else row.append(el('p','meta','Manage with /tasks in Discord'))
+     if(r.handle&&r.state==='pending')row.append(toolbar(
+       chip('Snooze +30m',()=>action('Snooze','snooze','later',{ref:r.handle},true)),
+       button('Cancel',()=>{if(confirm('Cancel this reminder?'))action('Reminder','cancel','',{ref:r.handle},true)},'quiet')
+     ))
      p.append(row)
    }
    if(!rows.length)empty(p,'No timed items here. Check dates that need review and Google Tasks.')
@@ -201,7 +582,7 @@ function dashboardClient(){
    }
    left.append(upcoming)
    if(uncertain.length){review.append(button('Review dates →',()=>go(1)));left.append(review)}
-   const inbox=panel('Recent reports','Open a title for the Discord command.')
+   const inbox=panel('Recent reports','Open a title to read, draft or set a reminder.')
    data.reports.slice(0,4).forEach(x=>report(x,inbox))
    if(!data.reports.length)empty(inbox,'No eligible reports. Check Gmail for filtered email.')
    inbox.append(button('View inbox →',()=>go(2)));left.append(inbox)
@@ -210,7 +591,9 @@ function dashboardClient(){
    if(!choices.length)empty(career,'No recent career reports.')
    choices.slice(0,3).forEach(x=>report(x,career))
    career.append(button('Open tracker →',()=>go(3)))
-   right.append(tasks(),career);cols.append(left,right);root.append(cards,cols)
+   const quick=panel('Quick actions')
+   quick.append(toolbar(primary('Ask Phone Desk',()=>go(5)),chip('Set reminder',()=>reminder()),read('My briefing','briefing'),read('Follow-ups','followups')))
+   right.append(quick,tasks(),career);cols.append(left,right);root.append(cards,cols)
  }
  function schedule(root){
    const cols=el('div','columns'),left=el('div','stack'),right=el('div','stack')
@@ -223,7 +606,8 @@ function dashboardClient(){
    const pending=data.reports.filter(x=>x.date&&!x.due)
    if(!pending.length)empty(check,'No ambiguous dates in the recent reports.')
    pending.forEach(x=>{const row=el('div','row');row.append(el('strong','',x.title),el('p','meta',x.date));commands(row,x.id);check.append(row)})
-   left.append(due,earlier);right.append(tasks(),check);cols.append(left,right);root.append(cols)
+   left.append(taskPanel(),due,earlier);right.append(tasks(),check);
+   root.append(toolbar(primary('+ Reminder',()=>reminder()),read('Daily plan','plan'),chip('Academics',()=>go(6))),el('br'));cols.append(left,right);root.append(cols)
  }
  function inbox(root){
    const tools=el('div','tools'),search=el('input'),filter=el('select'),list=panel('Recent reports')
@@ -238,23 +622,26 @@ function dashboardClient(){
      rows.forEach(x=>report(x,list))
      if(!rows.length)empty(list,'No reports match this view. Check Gmail for other messages.')
    }
-   search.oninput=filter.onchange=paint;tools.append(search,filter);root.append(tools,list);paint()
+   search.oninput=filter.onchange=paint;tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
  }
  function career(root){
-   const cols=el('div','columns'),board=panel('Application tracker','Change stages in Discord with /desk request:pipeline and stage N applied.')
+   const cols=el('div','columns'),board=panel('Application tracker','Update a stage after you take the step yourself.')
    const list=panel('Recent mentions','Includes job digests and application emails.')
    for(const r of data.tracker){
      const row=el('div','row'),l=el('div','line')
      l.append(tag(r.stage),el('span','meta','Updated '+time(r.changed)))
      row.append(el('strong','',r.alias||reportBy(r.id)?.title||'Report #'+r.id),l)
-     if(reportBy(r.id))commands(row,r.id)
+     trackerControls(row,r)
+     if(reportBy(r.id))row.append(chip('View summary',()=>action('Summary','report','summary',{ref:r.id})))
      board.append(row)
    }
-   if(!data.tracker.length)empty(board,'No saved items. Use /desk request:internships in Discord, then save a report by number.')
+   if(!data.tracker.length)empty(board,'Open a lead and select Track, or add a short nickname below.')
    const rows=leads()
    rows.forEach(x=>report(x,list))
    if(!rows.length)empty(list,'No recent career reports.')
-   cols.append(board,list);root.append(cols)
+   const alias=input('Application nickname','Short nickname',30)
+   board.append(toolbar(alias,chip('Add',()=>action('Tracker','alias','saved',{ref:alias.value},true))))
+   cols.append(board,list);root.append(toolbar(read('Internships','internships'),read('My matches','matches'),read('Updates','updates'),info('GSoC','gsoc'),chip('LinkedIn',()=>go(7))),el('br'),cols)
  }
  function deliveries(w){
    const p=panel('Briefing history','08:00 and 20:00 PKT during this check. Most recent first.')
@@ -290,7 +677,13 @@ function dashboardClient(){
    group(feeds,[['Last scheduler tick',time(data.tick)],['Report scan',time(data.scan)],['Google counts',time(data.brief)],['Private briefings',data.briefings?'Enabled':'Paused']])
    empty(feeds,'Briefing windows are 08:00 and 20:00 PKT. Use /health in Discord for diagnostics.')
    const stack=el('div','stack')
-   stack.append(monitor,feeds)
+   const progress=panel('Activity','Based on your current lists')
+   group(progress,[['Tasks completed',data.todos.filter(t=>t.done).length+' / '+data.todos.length],
+     ['Upcoming email deadlines',data.reports.filter(r=>r.due&&r.due>=data.now).length],
+     ['Applications in progress',data.tracker.filter(r=>['applied','interview'].includes(r.stage)).length],
+     ['Offers',data.tracker.filter(r=>r.stage==='offer').length]])
+   progress.append(toolbar(info('AI usage','usage'),info('Uptime','uptime')))
+   stack.append(monitor,feeds,progress)
    cols.append(stack)
    if(w.windows?.length)cols.append(deliveries(w))
    root.append(cols)
@@ -298,16 +691,20 @@ function dashboardClient(){
  function render(){
    if(!data)return
    const d=data
+   const hour=new Date(d.now+18000000).getUTCHours()
+   $('hero').hidden=tab!==0
+   $('lead').textContent=tab===0?(d.todos.filter(t=>!t.done).length+' open tasks · '+d.reminders.filter(t=>t.state==='pending').length+' pending reminders'):''
+   sections[0][2]=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening'
    $('date').textContent=fmt(d.now,{weekday:'long',day:'numeric',month:'long'})
    $('heading').textContent=sections[tab][2];$('subtitle').textContent=sections[tab][3]
-   Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-current',tab===i?'page':'false'))
+   Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-current',(tab===i||i===10&&[3,4,6,7,8,9].includes(tab))?'page':'false'))
    const notes=[]
    if(!d.scan||d.now-d.scan>900000)notes.push('Report scan delayed or unavailable.')
    if(d.partial)notes.push('The latest report scan was partial.')
    if(d.unread==null||!d.tasks)notes.push('Some Google counts are unavailable.')
    if(d.reports.length===40)notes.push('Only the latest 40 reports are shown. Check Gmail for older deadlines.')
    if(!d.tick||d.now-d.tick>900000)notes.push('Scheduler delayed. Check /health.')
-   if(d.reminders.some(r=>['failed','uncertain'].includes(r.state)))notes.push('Check /tasks for unconfirmed reminders.')
+   if(d.reminders.some(r=>['failed','uncertain'].includes(r.state)))notes.push('Check Planner for unconfirmed reminders.')
    if(d.mailPartial)notes.push('Gmail counts may be incomplete.')
    if(!d.briefings)notes.push('Private briefings are paused.')
    if(d.week.gaps&&tab===4)notes.push('Some past briefings have no confirmation. Review Briefing history.')
@@ -315,12 +712,13 @@ function dashboardClient(){
    if(notes.length)$('warning').append(el('p','alert',notes.join(' ')))
    $('sync').textContent='Snapshot '+time(d.now)+' · Session ends '+time(d.expires)
    const root=$('content');root.replaceChildren()
-   ;[summary,schedule,inbox,career,health][tab](root)
+   ;[summary,schedule,inbox,career,health,chatView,workspace,network,alerts,preferences,more][tab](root)
  }
  const call=(path,code)=>fetch('/dashboard/'+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
    headers:{'X-Phone-Desk':'1',...(code?{Authorization:'Bearer '+code}:{})},signal:AbortSignal.timeout(12000)})
  function clear(text=''){
-   ++version;clearTimeout(timer);data=null;deadline=0;tab=0
+   ++version;++sessionId;clearTimeout(timer);data=null;deadline=0;tab=0
+   voice?.abort();chat=[];draft='';method='ask';selected=null;closeSheet();status('');$('lead').textContent=''
    $('app').hidden=true;$('content').replaceChildren();$('warning').replaceChildren();$('sync').textContent=''
    $('gate').hidden=false;$('pass').value='';$('message').textContent=text
    $('refresh').disabled=false;$('access').querySelector('button').disabled=false
@@ -337,7 +735,7 @@ function dashboardClient(){
      }
      const reply=await call('data')
      if(current!==version)return
-     if(reply.status===401){clear(initial?'':'Session ended. Request a new code in Discord.');return}
+     if(reply.status===401){clear(initial?'':'Session ended. Use your passkey or a Discord code.');return}
      if(!reply.ok)throw Error()
      const snapshot=await reply.json()
      if(current!==version)return
@@ -363,7 +761,7 @@ function dashboardClient(){
  window.addEventListener('pageshow',e=>{if(e.persisted)load('',true)})
  document.addEventListener('visibilitychange',()=>{
    if(document.hidden){
-     $('pass').value=''
+     $('pass').value='';voice?.abort();closeSheet()
      $('app').hidden=true
    }else if(data){
      if(Date.now()>=deadline)clear('Session ended.')

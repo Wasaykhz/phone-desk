@@ -2,6 +2,13 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 14 · Installable owner app
+
+- Added home, chat, a personal task list, interactive reminders, study assistance, inbox actions, application tracking, LinkedIn notices and notification controls.
+- Added optional passkeys, generic browser notifications, install icons, light and dark themes, mobile bottom navigation and on-device dictation where supported.
+- Kept Google access read-only and preserved scheduled reports, the existing seven-day counters and Discord recovery. Existing dashboard sessions require a fresh sign-in.
+- Added tests for the signed-in actions, session handling, push, credential lifecycle and installation. See the [app guide](docs/commands.md#personal-dashboard) and [developer handoff](CONTRIBUTING.md).
+
 ## Phase 13.1 · Briefing history
 
 - Health now shows the outcome for each past briefing in the seven-day check and the next planned time in PKT.

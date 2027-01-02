@@ -20,11 +20,15 @@ Phone Desk assumes one owner in one private Discord server. Give the bot a dedic
 
 ## Dashboard access
 
-The public sign-in page contains no personal snapshot. The Worker issues one-time codes only through the existing signed Discord owner command. Keep codes private and check the destination before entering one. A code lasts three minutes. The Worker exchanges it once for a 30-minute, host-only session cookie marked Secure, HttpOnly and SameSite Strict. Sign-in and snapshot requests require the same origin. No credentials appear in a dashboard URL.
+The public page contains no private snapshot. A signed owner command issues a one-time code lasting three minutes. Each successful login replaces the previous browser session. A host-only Secure, HttpOnly, SameSite Strict cookie lasts 30 minutes. The Worker stores a scoped digest. The app requires a same-origin POST and a custom header. Requests to change state also require JSON and a fresh request identifier. A signed-in owner can change personal data and settings.
 
-The Worker keeps one row in `desk_web` with a scoped digest, type and expiry. A new code replaces that row. Sign-out or `dashboard lock` removes the matching session. Expired digests are rejected and may remain until replaced or cleared. Revoking access prevents further reads. An existing screen can remain visible until it refreshes, is closed or reaches its local expiry.
+One optional discoverable passkey can be enrolled during the first five minutes of a session. The Worker verifies the challenge, origin, relying party and user verification through SimpleWebAuthn. D1 stores the public credential, user handle and counter. The private key stays with the authenticator. Sign-out leaves paired devices registered. The Discord dashboard lock command removes app access and the browser subscription. A previously displayed screen may remain visible until it refreshes or expires.
 
-The private view includes filtered report titles, categories, dates, reminder notes, tracker aliases and stages, Google counts and selected health counters. Mail bodies, sender addresses, message and thread identifiers, attachments, model prompts and deployment credentials stay out of the snapshot. Titles and custom notes can still be sensitive. Avoid screenshots and shared devices. The client requests no external scripts, fonts, analytics or models. Links to Gmail, Google Tasks and LinkedIn open only when selected.
+The snapshot includes titles, categories, dates, reminder notes and references, task labels, tracker aliases and stages, counts and selected health records. Report actions can return excerpts and Gmail links. Personal task labels are encrypted and persist until deleted. Reminder notes remain separate. Only the theme is stored in local storage. The service worker handles generic push notifications and does not cache private responses. No external fonts, analytics or scripts are loaded.
+
+Browser push is opt-in. The Worker stores the subscription and application server key material encrypted, and sends generic reminders or briefing notices to a supported browser push endpoint. These notices can appear on a locked screen after sign-out. Disable them under Alerts. No device alert proves that a user saw a message.
+
+The app shares general Cloudflare conversation memory with Discord and keeps report positions separate. External providers are chosen manually. Never paste secrets or sensitive coursework. The app cannot submit applications or send email. On-device speech recognition is requested only on a user gesture.
 
 ## Opportunity tracking
 

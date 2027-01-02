@@ -1,10 +1,11 @@
 // Run before publication. Never print matching values or the contents of files.
+import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {readFileSync,existsSync,readdirSync,lstatSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const allowed=/^(?:\.githooks\/pre-commit|\.github\/workflows\/ci\.yml|\.gitignore|(?:README|SECURITY|CHANGELOG|CONTRIBUTING)\.md|(?:Inbox\/)?(?:Code\.gs|appsscript\.json)|Inbox\/Reports\.gs|(?:worker|demo)\.mjs|schema\.sql|bundle\.py|package\.json|scripts\/profile\.example\.json|docs\/[a-z0-9-]+\.(?:md|svg)|archive\/bootstrap\/(?:README\.md|setup\.mjs|register\.mjs|test\/setup\.test\.mjs)|(?:scripts|audit|test|channels|reports)\/[a-zA-Z0-9.-]+\.(?:mjs|sql))$/
+const allowed=/^(?:\.githooks\/pre-commit|\.github\/workflows\/ci\.yml|\.gitignore|(?:README|SECURITY|CHANGELOG|CONTRIBUTING)\.md|(?:Inbox\/)?(?:Code\.gs|appsscript\.json)|Inbox\/Reports\.gs|(?:worker|demo)\.mjs|schema\.sql|bundle\.py|package(?:-lock)?\.json|scripts\/profile\.example\.json|docs\/[a-z0-9-]+\.(?:md|svg)|archive\/bootstrap\/(?:README\.md|setup\.mjs|register\.mjs|test\/setup\.test\.mjs)|(?:scripts|audit|test|channels|reports)\/[a-zA-Z0-9.-]+\.(?:mjs|sql))$/
 const checks=[
  ['private endpoint',/(?:[\w-]+\.)+workers\.dev\b|discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+|script\.google\.com\/macros\/s\/[\w-]+|mail\.google\.com\S*#(?:inbox|all)\/[0-9a-f]{8,}/i],
  ['credential',/(?:-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|gsk_|sk-proj-|AIza|ak_|sk-live-|ya29\.)[\w-]{16,}|[\w-]{23,30}\.[\w-]{6}\.[\w-]{25,}|\bBearer\s+[\w.\-]{20,})/],
@@ -14,6 +15,13 @@ const checks=[
 ]
 export function inspectPublic(path,text){
  if(!allowed.test(path)||path.includes('..')||/private|backup|secret|credential|\.local\./i.test(path))return 'unapproved path'
+ // Only the exact dependency bundle pinned here may contain vendor certificate constants.
+ if(path==='worker.mjs'&&text.startsWith('var deskAuth=')){
+   const boundary=text.indexOf('// Phone Desk application begins')
+   const hash=createHash('sha256').update(text.slice(0,boundary)).digest('base64')
+   if(boundary<0||hash!=='Vi5lIHkJ2cY10oebGveGMqe+9B4TnmkwBZP/e7L31Gc=')return 'unexpected dependency bundle'
+   text=text.slice(boundary)
+ }
  if(text.includes('\0')||text.includes('\uFFFD')||text.length>400000)return 'binary or oversized file'
  for(const [name,re] of checks){
    if(!re.test(text))continue

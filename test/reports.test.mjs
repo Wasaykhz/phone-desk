@@ -1272,7 +1272,9 @@ test('Phase 13 · public shell has a fresh nonce, no private data, no active thi
  const nonce=csp.match(/script-src 'nonce-([\w-]+)'/)[1]
  assert.ok(html.includes('<style nonce="'+nonce+'">'))
  assert.ok(html.includes('<script nonce="'+nonce+'">'))
- assert.doesNotMatch(html,/Recruiter|AI internship|send your CV|<script src|innerHTML|localStorage|sessionStorage|document\.cookie|unsafe-inline/)
+ assert.deepEqual([...html.matchAll(/localStorage[^)]+\)/g)].map(m=>m[0]).sort(),[
+   "localStorage.getItem('desk-theme')","localStorage.removeItem('desk-theme')","localStorage.setItem('desk-theme',name)"])
+ assert.doesNotMatch(html.replaceAll(/window\.localStorage\.[a-zA-Z]+\('desk-theme'(,name)?\)/g,''),/Recruiter|AI internship|send your CV|<script src|innerHTML|localStorage|sessionStorage|document\.cookie|unsafe-inline/)
  assert.ok(!html.includes(a.env.DESK_SIGNING_KEY)&&!html.includes(a.env.OWNER_ID))
  new Function(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1])
 })
@@ -1392,7 +1394,7 @@ test('Phase 13 · corrupted encrypted mail returns no partial snapshot or diagno
  const r=await webCall(a,'/data',session)
  assert.equal(r.status,503);assert.equal(await r.text(),'')
 })
-test('Phase 13 · sample session renders all five views, filters and clears private content on sign-out',async t=>{
+test('Phase 13 · sample session renders original and new views, filters and clears private content on sign-out',async t=>{
  const a=await flow(t)
  await a.run('save 1');await a.run('remind 1 in 30m')
  const session=await signedIn(a)
@@ -1430,7 +1432,8 @@ test('Phase 13 · sample session renders all five views, filters and clears priv
  for(let i=0;i<25&&get('app').hidden;i++)await new Promise(resolve=>setTimeout(resolve,5))
  assert.ok(!get('app').hidden)
  const buttons=get('nav').children
- assert.equal(buttons.length,5)
+ assert.equal(buttons.length,11)
+ for(const i of [5,6,7,8,9,10]){buttons[i].onclick();assert.ok(text(get('content')).length)}
  buttons[1].onclick();assert.match(text(get('content')),/Dates to verify/)
  buttons[2].onclick();assert.match(text(get('content')),/3 of 3 reports/)
  const search=get('content').children[0].children[0]
@@ -1500,4 +1503,186 @@ test('Briefing history · one retry replaced by success agrees with the Discord 
  assert.equal(data.windows.filter(w=>w.accepted).length,1)
  assert.equal(data.gaps,13)
  assert.match(await a.run('week'),/accepted 1\/14 planned · Missing or unconfirmed windows 13.*\n.*\nAI selections in DMs 1/)
+})
+
+function appRequest(a,session,body,path='/do',headers={}){
+ return worker.fetch(new Request(webOrigin+'/dashboard'+path,{method:'POST',
+   headers:{Origin:webOrigin,'X-Phone-Desk':'1','Content-Type':'application/json',...session,...headers},
+   body:JSON.stringify({request:randomUUID(),...body})}),a.env,{})
+}
+async function appFixture(t){
+ const a=await flow(t),s=await signedIn(a)
+ const send=async(op,value,extra={})=>{
+   const r=await appRequest(a,s,{op,value,...extra})
+   assert.equal(r.status,200,op+' '+value+' failed with '+r.status)
+   return r.json()
+ }
+ const snapshot=async()=>(await webCall(a,'/data',s)).json()
+ return {...a,s,send,snapshot}
+}
+test('Web app · every operation needs an active session, original origin and fresh request ID',async t=>{
+ const a=await appFixture(t)
+ const b={op:'todo',value:'Do exercise',request:randomUUID()}
+ for(const [s,h,code] of [[{}, {},401],[a.s,{Origin:'https://other.invalid'},403],[a.s,{'Content-Type':'text/plain'},400],[a.s,{'Sec-Fetch-Site':'cross-site'},403]]){
+   assert.equal((await appRequest(a,s,b,'/do',h)).status,code)
+ }
+ assert.equal((await appRequest(a,a.s,{...b,value:'a'.repeat(17000)})).status,400)
+ const r=await Promise.all([appRequest(a,a.s,b),appRequest(a,a.s,b)])
+ assert.deepEqual(r.map(x=>x.status).sort(),[200,409])
+ for(const op of ['command','dashboard','exec','send','calls-on','delete']){
+   assert.equal((await appRequest(a,a.s,{op,value:'dashboard'})).status,400)
+ }
+ await a.run('dashboard lock')
+ assert.equal((await appRequest(a,a.s,{...b,request:randomUUID()})).status,401)
+})
+test('Web app · encrypted personal tasks, completion, reopening and removal',async t=>{
+ const a=await appFixture(t)
+ await a.send('todo','Review calculus exercises')
+ const [task]=(await a.snapshot()).todos
+ assert.equal(task.label,'Review calculus exercises')
+ assert.doesNotMatch(a.sql.prepare('SELECT content FROM desk_todos').get().content,/calculus/)
+ for(const action of ['done','open','remove']){
+   await a.send('task',action,{ref:task.id})
+   const list=(await a.snapshot()).todos
+   if(action==='remove')assert.equal(list.length,0)
+   else assert.equal(list[0].done,action==='done')
+ }
+})
+test('Web app · PKT scheduling, duplicate guard, snoozing, cancellation and linked reminders',async t=>{
+ const a=await appFixture(t)
+ const at=new Date(now+6*3600000).toISOString().slice(0,16)
+ const note='Study session'
+ assert.match((await a.send('remind',at,{note})).text,/saved/)
+ assert.match((await a.send('remind',at,{note})).text,/Duplicate/)
+ const [r]=(await a.snapshot()).reminders
+ assert.equal(r.due,Date.parse(at+':00+05:00'))
+ assert.match((await a.send('snooze','in 2h',{ref:r.handle})).text,/Snoozed/)
+ const [next]=(await a.snapshot()).reminders
+ assert.notEqual(r.handle,next.handle)
+ await a.send('cancel','',{ref:next.handle})
+ assert.equal((await a.snapshot()).reminders.length,0)
+ await a.send('remind','in 30m',{ref:1})
+ assert.equal((await a.snapshot()).reminders[0].id,1)
+})
+test('Web app · inbox, drafts, tracker stages, preferences and read-only chat',async t=>{
+ const a=await appFixture(t)
+ const posts=a.posts.length
+ assert.match((await a.send('report','draft',{ref:2})).text,/nothing sent/)
+ assert.match((await a.send('report','summary',{ref:1})).text,/send your CV/)
+ await a.send('chat','save 1',{mode:'ask'})
+ assert.equal((await a.snapshot()).tracker.length,0)
+ await a.send('report','save',{ref:1})
+ await a.send('stage','interview',{ref:1})
+ assert.equal((await a.snapshot()).tracker[0].stage,'interview')
+ await a.send('report','untrack',{ref:1})
+ assert.equal((await a.snapshot()).tracker.length,0)
+ await a.send('profile','python, git',{mode:'skills'})
+ assert.match((await a.send('read','profile')).text,/python, git/)
+ assert.match((await a.send('chat','plan',{mode:'ask'})).text,/priorities/i)
+ assert.match((await a.send('study','Write a loop',{mode:'plan'})).text,/checklist|to do/i)
+ assert.equal(a.posts.length,posts)
+})
+test('Web app · general chat remembers follow-ups, never executes model output, keeps report data separate',async t=>{
+ const a=await appFixture(t),messages=[]
+ a.env.AI={run:async(_,opts)=>{messages.push(opts.messages);return {response:'save 1'}}}
+ for(const value of ['Explain loops','Why?'])await a.send('chat',value,{mode:'ask'})
+ assert.ok(messages[1].some(x=>x.content==='Explain loops'))
+ assert.doesNotMatch(JSON.stringify(messages),/send your CV|Recruiter/)
+ assert.equal((await a.snapshot()).tracker.length,0)
+ await a.send('memory','forget')
+ await a.send('chat','Hello',{mode:'quick'})
+ assert.equal(messages.at(-1).length,2)
+})
+test('Web app · install metadata, same-origin icons and generic push worker without cached data',async t=>{
+ const a=await flow(t)
+ const manifest=await (await webCall(a,'/app.webmanifest',{},'GET')).json()
+ assert.equal(manifest.start_url,'/dashboard')
+ assert.equal(manifest.display,'standalone')
+ for(const icon of manifest.icons){
+   const r=await webCall(a,icon.src.slice(10),{},'GET')
+   assert.equal(r.headers.get('Content-Type'),'image/png')
+   const data=Buffer.from(await r.arrayBuffer())
+   assert.equal(data.readUInt32BE(16),parseInt(icon.sizes))
+   assert.equal(data.readUInt32BE(20),parseInt(icon.sizes))
+ }
+ const sw=await webCall(a,'/sw.js',{},'GET')
+ assert.equal(sw.headers.get('Service-Worker-Allowed'),'/dashboard')
+ const js=await sw.text()
+ assert.doesNotMatch(js,/caches|fetch\(|endpoint|\/data/)
+ new Function(js)
+})
+test('Web app · browser alerts are opt-in, encrypted and restricted to supported push origins',async t=>{
+ const a=await appFixture(t)
+ assert.equal((await a.snapshot()).device.push,false)
+ for(const endpoint of ['https://example.invalid/fcm/send/test','https://fcm.googleapis.com.invalid/fcm/send/a','http://fcm.googleapis.com/fcm/send/test']){
+   assert.equal((await appRequest(a,a.s,{op:'push',value:'subscribe',payload:{endpoint}})).status,400)
+ }
+ const k=await a.send('push','key')
+ assert.equal(Buffer.from(k.publicKey,'base64url').length,65)
+ const client=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits'])
+ const p256dh=Buffer.from(await crypto.subtle.exportKey('raw',client.publicKey)).toString('base64url')
+ const endpoint='https://fcm.googleapis.com/fcm/send/example'
+ await a.send('push','subscribe',{payload:{endpoint,keys:{p256dh,auth:randomBytes(16).toString('base64url')}}})
+ assert.equal((await a.snapshot()).device.push,true)
+ assert.doesNotMatch(JSON.stringify(a.sql.prepare('SELECT * FROM desk_device').get()),/fcm\.googleapis|privateKey/)
+ let sent
+ globalThis.fetch=async(url,opts)=>{sent={url,opts};return new Response(null,{status:201})}
+ assert.match((await a.send('push','test')).text,/accepted/)
+ assert.equal(sent.url,endpoint)
+ assert.equal(sent.opts.redirect,'error')
+ assert.equal(sent.opts.body.byteLength,4096)
+ await a.send('push','off')
+ assert.equal((await a.snapshot()).device.push,false)
+})
+
+
+import {createHash,generateKeyPairSync,sign as signFixture} from 'node:crypto'
+// Standards-format test credential, generated in memory for this run only.
+async function pairDevice(a){
+ const options=await a.send('passkey','enroll')
+ const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+ const pub=publicKey.export({format:'jwk'})
+ const hash=bytes=>createHash('sha256').update(bytes).digest()
+ const cat=(...parts)=>Buffer.concat(parts.map(x=>Buffer.from(x)))
+ const to64=x=>Buffer.from(x).toString('base64url')
+ const client=(type,challenge)=>Buffer.from(JSON.stringify({type,challenge,origin:webOrigin,crossOrigin:false}))
+ const raw=randomBytes(32),id=to64(raw)
+ const header={id,rawId:id,type:'public-key',clientExtensionResults:{}}
+ const rp=hash(options.rp.id)
+ const cose=cat([0xa5,1,2,3,0x26,0x20,1,0x21,0x58,32],Buffer.from(pub.x,'base64url'),[0x22,0x58,32],Buffer.from(pub.y,'base64url'))
+ const reg=cat(rp,[0x45,0,0,0,0],Buffer.alloc(16),[0,32],raw,cose)
+ const att=cat([0xa3,0x63],'fmt',[0x64],'none',[0x67],'attStmt',[0xa0,0x68],'authData',[0x58,reg.length],reg)
+ const payload={...header,response:{clientDataJSON:to64(client('webauthn.create',options.challenge)),attestationObject:to64(att),transports:['internal']}}
+ assert.match((await a.send('passkey','register',{payload})).text,/ready/)
+ return async()=>{
+   const request=await appRequest(a,{}, {},'/options')
+   const login=await request.json()
+   const data=client('webauthn.get',login.challenge),auth=cat(rp,[5,0,0,0,0])
+   return {...header,response:{authenticatorData:to64(auth),clientDataJSON:to64(data),userHandle:options.user.id,
+     signature:to64(signFixture('sha256',cat(auth,hash(data)),privateKey))}}
+ }
+}
+test('Web app · verified passkey sign-in replaces the old session and consumes each challenge once',async t=>{
+ const a=await appFixture(t)
+ const auth=await pairDevice(a)
+ assert.equal((await a.snapshot()).device.passkey,true)
+ const assertion=await auth()
+ const results=await Promise.all([appRequest(a,{},assertion,'/unlock'),appRequest(a,{},assertion,'/unlock')])
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,401])
+ const session={Cookie:results.find(r=>r.ok).headers.get('Set-Cookie').split(';')[0]}
+ assert.equal((await webCall(a,'/data',a.s)).status,401)
+ assert.equal((await webCall(a,'/data',session)).status,200)
+ const next=await auth()
+ await a.run('dashboard lock')
+ assert.equal((await appRequest(a,{},next,'/unlock')).status,401)
+ assert.equal((await webCall(a,'/data',session)).status,401)
+})
+test('Web app · passkey pairing needs a recent authenticated session and can be removed',async t=>{
+ const a=await appFixture(t)
+ assert.equal((await appRequest(a,{}, {op:'passkey',value:'enroll'})).status,401)
+ await pairDevice(a)
+ await a.send('passkey','remove')
+ assert.equal((await a.snapshot()).device.passkey,false)
+ a.sql.prepare('UPDATE desk_web SET expires=?').run(now+600000)
+ assert.equal((await appRequest(a,a.s,{op:'passkey',value:'enroll'})).status,409)
 })

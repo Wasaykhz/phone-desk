@@ -4,21 +4,28 @@ Use the private server channel configured for the bot. Choose a slash command an
 
 ## Personal dashboard
 
-1. Run `/desk request:dashboard` in the configured Discord channel. Only the owner receives the private reply.
-2. Copy the one-time code and open the dashboard link in that reply. Enter the code only on your own HTTPS Worker. A code expires after three minutes.
-3. Sign out when finished. A session ends after 30 minutes. To revoke an unused code or a browser session from Discord, run `/desk request:dashboard lock`. A new code also replaces prior access.
+1. Run `/desk request:dashboard` in the configured private Discord channel. Open the link in your regular browser. Enter the one-time code within three minutes. Never send a code to another person.
+2. Within five minutes of signing in, choose **Settings → Create passkey**. On mobile, open **More** first. Confirm the device prompt. On future visits choose **Sign in with a passkey**. If this option is unavailable, keep using private Discord codes.
+3. Use the browser’s install option to add Phone Desk to your home screen. The app needs an internet connection. Installation and local dictation depend on browser support.
+4. For optional browser alerts, open **Alerts → Enable alerts**, allow notifications and send a test. Only one browser subscription is active. If you change devices, enable the new browser to replace the earlier subscription.
+5. Sign out when finished. The session expires in 30 minutes. A new sign-in replaces it. Use `/desk request:dashboard lock` in Discord to revoke the session, unused codes, registered passkey and browser subscription. This leaves AgentRing and Discord settings unchanged.
 
-| View | What to check |
+| View | What you can do |
 | --- | --- |
-| Overview | Google Tasks due today, unread mail count, reminders and tracked opportunities |
-| Schedule | Timed reminders, explicit email deadlines, earlier dates and dates to verify |
-| Inbox | Search titles or filter the latest 40 retained reports by university, dates, LinkedIn or career |
-| Career | Application stages and recent opportunity mentions from email |
-| Health | Scan times, scheduler activity and briefing history for the seven-day check |
+| Home | Review upcoming dates and tasks, open a daily plan or start a reminder |
+| Planner | Add, complete, reopen or delete personal tasks. Schedule, snooze or cancel reminders in PKT. Google Tasks shows counts separately. |
+| Chat | Use Cloudflare chat with short-term context or explicitly select a separate provider. Select a topic shortcut for local recommendations. Dictation only uses supported on-device recognition. |
+| Inbox | Search up to 40 recent reports. Expand a title to summarize, draft, ask about it, track it, set a reminder or hide it. Remove the report chip to resume general chat. |
+| Academics | Review university notices, create a study checklist, get an explanation, suggest tests or review your work |
+| Career | See internship matches, track leads and update a stage manually |
+| LinkedIn | Review email notices and prepare a message for manual use |
+| Alerts | Manage scheduled briefings, suggestions, urgent Android alerts and generic browser notifications |
+| Health | Inspect check history, task progress, application counts, AI attempts and uptime |
+| Settings | Pair or remove a passkey, set a theme, choose preferences and control conversation memory |
 
-All times use Pakistan time. Open a report to find its Discord details command. To read the original message, check Gmail. Use Refresh for a new snapshot. Switching away hides the private view. Returning checks access again before showing a fresh snapshot.
+On mobile, the other screens are under **More**. Use Refresh to check for new data. Switching away hides the app and dismisses open details. Returning requests a fresh snapshot. Unsubmitted form inputs may reset.
 
-Only explicit dates with a time and PKT or UTC zone enter the timed email list. Ambiguous dates and possible changes need review. Filtered messages, older reports, attachments, and work posted only on a university portal may be missing. Check those sources separately. Google Tasks provides counts for the default list.
+Only explicit dates with a time and PKT or UTC zone enter the timed email list. Verify deadlines against Gmail or your course portal. Only retained reports appear. Attachments, older mail, filtered messages and items available solely in external portals can be missing.
 
 ### Briefing history
 

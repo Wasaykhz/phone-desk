@@ -4,7 +4,7 @@ Start with a separate test mailbox and a Discord server you own. Keep all config
 
 ## 1. Build and test
 
-Use Node.js 24 and Python 3. There are no npm dependencies.
+Use Node.js 24 and Python 3. Install the locked dependencies with `npm ci --ignore-scripts`. The check, test and build scripts also install them when missing. The offline demo runs without installation.
 
 ```sh
 node demo.mjs
@@ -46,7 +46,7 @@ Windows users with the Python launcher can run `py -3 bundle.py . dist/worker.mj
 
 ### Dashboard prerequisites
 
-After enabling the reports in step 4, use `/desk request:dashboard` in the owner channel. The existing HTTPS Worker serves the login page at `/dashboard`. The first command creates the session table automatically. The Worker needs the existing Discord configuration, D1, metadata signing key and approved report keys. No separate host, domain, OAuth grant or build tool is required. The page and API must share the same HTTPS origin. Keep the real host and codes out of the repository.
+After enabling the reports in step 4, use `/desk request:dashboard` in the owner channel. The existing HTTPS Worker serves the login page at `/dashboard`. The first command creates the session and device tables automatically. The first signed-in snapshot initializes the personal task table. The Worker needs the existing Discord configuration, D1, metadata signing key and approved report keys. No separate host, domain, OAuth grant or external login service is required. The page and API must share the same HTTPS origin. Keep the real host and codes out of the repository.
 
 ## 3. Connect read-only Google collectors
 

@@ -3,11 +3,21 @@
   "private": true,
   "description": "A single-owner Discord assistant for email briefings and contextual follow-ups",
   "type": "module",
-  "engines": {"node": ">=24"},
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "demo": "node demo.mjs",
     "test": "node --test",
     "check": "node audit/check.mjs",
-    "build": "python3 bundle.py . dist/worker.mjs && node --check dist/worker.mjs"
+    "build": "python3 bundle.py . dist/worker.mjs && node --check dist/worker.mjs",
+    "prebuild": "node scripts/deps.mjs",
+    "precheck": "node scripts/deps.mjs",
+    "pretest": "node scripts/deps.mjs"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
+    "@simplewebauthn/server": "14.2.1",
+    "esbuild": "0.28.2"
   }
 }

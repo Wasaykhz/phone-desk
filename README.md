@@ -4,7 +4,7 @@
 
 ![Phone Desk demo showing a follow-up in Roman Urdu about the second item in a Discord briefing](docs/phone-desk.svg)
 
-**Phone Desk is a personal Discord assistant that turns Gmail and LinkedIn notification emails into two daily briefings.** Ask about a particular item, check the original message, and set a reminder from your phone. The scheduled service runs on Cloudflare and Google Apps Script, independently of a laptop or ChatGPT subscription.
+**Phone Desk is a single-owner web and Discord assistant that turns Gmail and LinkedIn notification emails into two daily briefings.** Ask about a particular item, check the original message, and set a reminder from your phone. The scheduled service runs on Cloudflare and Google Apps Script, independently of a laptop or ChatGPT subscription.
 
 [Try the demo](#try-the-demo) · [Architecture](#architecture) · [Deployment guide](docs/setup.md) · [Privacy and limitations](docs/privacy.md) · [Portfolio](https://wasaykhz.vercel.app/)
 
@@ -24,13 +24,13 @@ At **8 AM and 8 PM Pakistan time**, the assistant looks back 24 hours. It includ
 
 An early version showed zero highlights while I still had unread emails. I changed the briefing to show inbox totals separately from the messages it could summarize. Now I can see when I need to check Gmail myself.
 
-## Open the personal dashboard
+## Use the app
 
-Run `/desk request:dashboard` in the private Discord channel. Copy the one-time code, open the link in the private reply and paste the code within three minutes. The [dashboard](reports/screen.mjs) runs on the same Worker as the bot.
+Run `/desk request:dashboard` in the private owner channel. Open the link in your normal browser and enter the three-minute code. Go to **Settings → Create passkey** within five minutes to enable future sign-ins with your device. On a phone, Settings is under **More**. Install from the browser menu where available.
 
-Start with **Schedule** to check upcoming reminders and email deadlines. Dates that need verification appear separately. Filter **Inbox** for university reports, review saved applications under **Career**, or open **Health** to check scan times and [briefing delivery history](docs/commands.md#briefing-history). The dashboard is read-only. Use Discord to make changes.
+The app brings together chat, personal tasks, reminders, inbox summaries, draft replies, study help, career tracking, notifications and delivery history. Google Tasks provides counts. The editable task list is private to Phone Desk. Messages and applications still need your review and manual submission.
 
-[Dashboard guide](docs/commands.md#personal-dashboard) · [Access controls](reports/dashboard.mjs) · [Data and session limits](docs/privacy.md#dashboard-access)
+[App guide](docs/commands.md#personal-dashboard) · [Access controls](reports/dashboard.mjs) · [Data and session limits](docs/privacy.md#dashboard-access) · [Developer handoff](CONTRIBUTING.md)
 
 ## Plan a day from a single question
 
@@ -86,6 +86,7 @@ flowchart TD
   W <-->|"Reports and session state"| DB[("D1")]
   W <-->|"Optional evidence selection"| AI["Workers AI"]
   W -->|"Morning and evening"| DM["Discord DM"]
+  A["Installable web app"] <-->|"Owner session"| W
   C["Private Discord channel"] <-->|"Commands and replies"| W
 ```
 
@@ -107,7 +108,7 @@ npm run check
 npm run build
 ```
 
-The [Actions logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) record test totals for each revision. The checks include a public-source scan and simulated deployments. The build also requires Python 3 available as `python3`. It produces a single Worker module in `dist/`.
+The [Actions logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) record test totals for each revision. The checks include a public-source scan and simulated deployments. The build requires Python 3 available as `python3` and installs pinned npm dependencies when absent. It produces a single Worker module in `dist/`.
 
 - [Worker tests](test/worker.test.mjs) cover Discord signatures, owner restrictions, model limits and memory.
 - [Report tests](test/reports.test.mjs) exercise filtering, card selection, delivery retries and follow-ups in English, Urdu and Roman Urdu.
