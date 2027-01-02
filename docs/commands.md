@@ -197,6 +197,8 @@ Use **profile help** for the supported vocabulary. Choose up to six skills. Lang
 
 ## Continue a conversation
 
+In general **Auto** or **Quick** chat, open **Context**. **Chat recap** and **Recall topic** retrieve saved context without replacing a draft. Enter a short phrase from a saved question to **Focus draft**. **Standalone draft** prepares a question without saved history or preferences. Review the added text before sending. **Clear screen** only clears visible messages. Use Settings to clear or pause saved memory.
+
 Use general Chat with Cloudflare Auto or Quick, or type these questions in Discord with `/ask` or `/quick`. If a report is selected in the app, remove its chip first.
 
 | Type this | What happens |
