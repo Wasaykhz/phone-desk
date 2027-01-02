@@ -135,11 +135,13 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
 <label for="pass">One-time code</label><input type="password" required id="pass" minlength="32" maxlength="32" autocomplete="one-time-code" spellcheck="false" placeholder="Paste your code from Discord">
 <button type="submit" class="btn primary">Open Phone Desk →</button><small>Use the code within 3 minutes. Your session lasts 30 minutes.</small><p id="message" role="status"></p></form>
 </div></div>
+<div id="reconnect" class="panel" hidden><p role="status">Could not verify your session. Reconnect to continue.</p><button class="btn" id="retry">Retry</button><button class="btn" id="leave">Sign out</button></div>
 <div id="app" hidden><aside><div class="brand">Phone Desk</div><nav aria-label="Dashboard" class="menu"></nav>
 <div class="sidefoot"><b>Private session</b>Owner access<br>Pakistan time · UTC+5</div></aside>
 <main><header class="split"><span id="date" class="meta"></span><div class="inline"><button hidden class="btn" id="install">Install</button><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
 <div class="title"><h1 tabindex="-1" id="heading"></h1><p id="subtitle"></p></div>
 <div id="notice" role="status"></div>
+<div id="stale" role="status" class="alert" hidden>Refresh failed. Showing the last snapshot. Use Refresh to try again.</div>
 <div id="hero" hidden><svg viewBox="0 0 450 170" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
 <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#146e6b"/><stop offset="1" stop-color="#89c9b4"/></linearGradient></defs>
 <path fill="url(#sky)" d="M0 0h450v170H0z"/>
@@ -152,7 +154,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
 </svg><p id="lead"></p><button class="btn" id="plan">Plan my day ↗</button></div>
 <div id="warning" role="status"></div><div id="content"></div>
 <footer><small id="sync"></small><div class="inline"><a href="https://mail.google.com/mail/u/0/#inbox" rel="noreferrer" target="_blank">Gmail ↗</a><a href="https://tasks.google.com/" rel="noreferrer" target="_blank">Google Tasks ↗</a><a href="https://www.linkedin.com/notifications/" rel="noreferrer" target="_blank">LinkedIn ↗</a></div></footer></main></div>
-<dialog id="sheet" aria-labelledby="sheetTitle"><div class="split"><h2 id="sheetTitle"></h2><button class="btn" id="close">Close</button></div><div id="body"></div></dialog>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div class="split"><h2 id="sheetTitle"></h2><button class="btn" id="close">Close</button></div><p id="sheetStatus" role="status"></p><div id="body"></div></dialog>
 <script nonce="${nonce}">
 (${dashboardClient.toString()})();
 </script></body></html>`
@@ -197,7 +199,8 @@ function dashboardClient(){
  const button=(label,fn,cls='more')=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b}
  function go(index){voice?.abort();closeSheet();status('');tab=index;render();$('heading').focus({preventScroll:true});window.scrollTo(0,0)}
  sections.forEach(([label,path],i)=>{const btn=button(label,()=>go(i),'');btn.prepend(icon(path));nav.append(btn)})
- let chat=[],draft='',busy=false,installPrompt,voice,method='ask',selected=null,sessionId=0
+ let chat=[],sending=null,working='',resetting=false,installPrompt,voice,method='ask',selected=null,sessionId=0,view=0
+ const drafts=new Map() // General and per-report drafts live only in this session.
  const byName=(tag,name,placeholder='',max=140)=>{
    const node=el(tag)
    node.setAttribute('aria-label',name);node.placeholder=placeholder||name;node.maxLength=max
@@ -216,9 +219,10 @@ function dashboardClient(){
  const toolbar=(...children)=>{const box=el('div','inline actions');box.append(...children);return box}
  const chip=(label,fn)=>button(label,fn,'btn chip')
  const primary=(label,fn)=>button(label,fn,'btn primary')
- const compact=text=>text.replace(/\*\*/g,'').replace(/\x60/g,'').replace(/<t:(\d+):\w>/g,(_,s)=>time(+s*1000))
+ // Only unwrap Discord headings. Never strip arbitrary backticks or powers.
+ const compact=text=>text.replace(/^\*\*([^*\n]+)\*\*(?=\s|$)/gm,'$1').replace(/<t:(\d+):\w>/g,(_,s)=>time(+s*1000))
  function output(node,text){
-   const parts=compact(text).split(/(\[(?:Open )?Gmail(?: thread)?\]\(<https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]+>\))/gi)
+   const parts=text.split(/(\[(?:Open )?Gmail(?: thread)?\]\(<https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]+>\))/gi)
    for(const part of parts){
      const href=part.match(/^\[(?:Open )?Gmail(?: thread)?\]\(<(https:\/\/mail\.google\.com\/mail\/u\/0\/#all\/[a-f0-9]+)>\)$/i)
      if(href){
@@ -227,40 +231,80 @@ function dashboardClient(){
    }
  }
  function closeSheet(){
+   ++view
    $('sheet').close?.()
    $('body').replaceChildren()
+   $('sheetStatus').textContent=''
    $('sheetTitle').textContent=''
  }
  $('close').onclick=closeSheet
+ $('sheet').oncancel=closeSheet
  function sheet(title,...items){
+   ++view
+   $('sheetStatus').textContent=''
    $('sheetTitle').textContent=title;$('body').replaceChildren(...items)
    if(!$('sheet').open)$('sheet').showModal?.()
  }
  const status=text=>{$('notice').textContent=text}
  async function request(path,body){
+   const token=sessionId
    const reply=await fetch('/dashboard/'+path,{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',
      headers:{'X-Phone-Desk':'1','Content-Type':'application/json'},body:JSON.stringify({...body,request:crypto.randomUUID()}),
      signal:AbortSignal.timeout(36000)})
-   if(reply.status===401&&path==='do'){clear('Session ended. Sign in again.');throw Error('Session ended.')}
+   if(reply.status===401&&path==='do'&&token===sessionId){clear('Session ended. Sign in again.');throw Error('Session ended.')}
    if(reply.status===409)throw Error('Already used or too late. Refresh or sign in again.')
    if(!reply.ok)throw Error('Could not complete this request. Check your input and refresh before retrying.')
    return reply.json()
  }
  const perform=(op,value,other={})=>request('do',{op,value,...other})
  async function action(label,op,value,other={},change=false){
-   if(busy||!data)return
-   const token=sessionId
-   busy=true;status('Working…')
+   if(!data)return
+   if(working){
+     const hint=working+' in progress. Wait and try again.'
+     if($('sheet').open)$('sheetStatus').textContent=hint
+     else status(hint)
+     return
+   }
+   const token=sessionId,origin=view
+   const reset=op==='memory'&&(value==='forget'||value==='off')
+   const active=()=>origin===view&&!document.hidden&&!$('app').hidden
+   working=label
+   status(label+' in progress…')
+   if($('sheet').open)$('sheetStatus').textContent=label+' in progress…'
    try{
+     // Finish the earlier turn before deleting its saved context.
+     if(reset){
+       resetting=true
+       if(sending){
+         status('Waiting for the current reply before clearing memory…')
+         await sending.catch(()=>{}) // A failed chat must not cancel the reset.
+         if(token!==sessionId)return
+       }
+     }
      const r=await perform(op,value,other)
      if(token!==sessionId)return
-     if(document.hidden&&!change){status('Open the request again to see its result.');return}
+     if(reset){
+       // The Worker can also return an unconfirmed change with HTTP 200.
+       const confirmed=(value==='off'?'Memory off. ':'')+'Saved conversation cleared.'
+       if(!r.text.startsWith(confirmed))throw Error(r.text)
+       chat=[];drafts.clear();selected=null;voice?.abort()
+       if(tab===5)render()
+     }
      if(change){
-       closeSheet();await load()
+       if(active()){
+         $('sheet').close?.()
+         $('body').replaceChildren()
+       }
+       await load()
        if(token!==sessionId)return
      }
+     if(!active()){
+       if(change)status(reset?compact(r.text):label+' request finished. Check the latest snapshot.')
+       else status('')
+       return
+     }
      status('')
-     const answer=el('div','answer');output(answer,r.text)
+     const answer=el('div','answer');output(answer,compact(r.text))
      if(value==='draft'&&op==='report'){
        const draftText=compact(r.text).split('\n\n')[2]
        if(draftText)answer.append(el('p','meta','Copy text copies the reply only.'))
@@ -272,11 +316,20 @@ function dashboardClient(){
      const controls=toolbar(copy)
      if(other.ref&&(['summary','draft'].includes(value)||op==='question'))controls.append(chip('Remind me',()=>reminder(other.ref)))
      if(value==='ignore')controls.append(chip('Undo',()=>action('Restore','report','restore',{ref:other.ref},true)))
-     if(document.hidden)return
      if(change&&r.text.length<115&&value!=='ignore')status(compact(r.text))
      else sheet(label,answer,controls)
-   }catch(e){if(token===sessionId){status('');sheet('Check this action',el('p','',e.message))}}
-   finally{busy=false}
+   }catch(e){
+     if(token!==sessionId)return
+     if(active()){status('');sheet('Check this action',el('p','',e.message))}
+     else if(change)status(label+' change unconfirmed. Check before retrying.')
+     else status('')
+   }finally{
+     if(token===sessionId){
+       working=''
+       $('sheetStatus').textContent=''
+       if(reset){resetting=false;if(tab===5)render()}
+     }
+   }
  }
  const read=(title,v)=>chip(title,()=>action(title,'read',v))
  const info=(title,v)=>chip(title,()=>action(title,'info',v))
@@ -366,7 +419,7 @@ function dashboardClient(){
    const skills=input('Skills','python, sql, git')
    prefs.append(toolbar(skills,chip('Save skills',()=>action('Preferences','profile',skills.value,{mode:'skills'}))),toolbar(read('My profile','profile'),read('Supported skills','profile help')))
    const memory=panel('Conversation memory','General chat uses up to 6 exchanges over 24 hours. Clearing memory also removes preferences and report selections.')
-   const forget=v=>{if(confirm('Clear chat memory, profile and report selections?')){chat=[];draft='';selected=null;action('Memory','memory',v,{},true)}}
+   const forget=v=>{if(confirm('Clear chat memory, profile and report selections?'))return action('Memory','memory',v,{},true)}
    memory.append(toolbar(info('Check memory','memory'),chip('Enable',()=>action('Memory','memory','on')),chip('Clear',()=>forget('forget')),chip('Clear & pause',()=>forget('off'))))
    const security=panel('Sign-in','Pair a passkey in the first five minutes after login. Your device handles the screen lock. Discord remains available for recovery.')
    security.append(toolbar(data.device.passkey?chip('Remove passkey',()=>{if(confirm('Remove app access for this passkey?'))action('Passkey','passkey','remove',{},true)}):primary('Create passkey',()=>authenticate(true))))
@@ -394,44 +447,68 @@ function dashboardClient(){
    log.setAttribute('aria-live','polite')
    for(const item of chat){
      const row=el('div',item.you?'bubble you':'bubble')
-     output(row,item.text);log.append(row)
+     if(item.you)row.textContent=item.text
+     else output(row,item.literal?item.text:compact(item.text))
+     log.append(row)
    }
    if(!chat.length){
      log.append(el('h2','','How can I help?'),el('p','meta','Ask about your day, work through a concept or follow up on a report.'))
    }
    const box=byName('textarea','Message','Ask Phone Desk…',selected?190:1000)
-   box.value=draft;box.oninput=()=>{draft=box.value}
+   const ref=selected,token=sessionId
+   box.value=drafts.get(ref)||''
+   box.oninput=()=>{if(token===sessionId)drafts.set(ref,box.value)}
+   box.disabled=resetting
    const provider=select('AI provider',[['ask','Cloudflare · Auto'],['quick','Cloudflare · Quick'],['groq','Groq · New prompt'],['code','Gemini · Code only']])
    provider.value=method;provider.onchange=()=>{method=provider.value;render()}
-   const send=async message=>{
+   const send=async (message,shortcut=false)=>{
      const v=message.trim()
-     if(!v||busy||!data)return
-     const token=sessionId,ref=selected
-     busy=true;chat.push({you:true,text:(ref?'#'+ref+' · ':'')+v});draft='';render()
+     if(!v||sending||resetting||!data||token!==sessionId)return
+     if(ref&&(/[\r\n]/.test(v)||v.length>190)){status('Ask one single-line question of up to 190 characters.');return}
+     const turn=chat
+     turn.push({you:true,text:(ref?'#'+ref+' · ':'')+v})
+     if(!shortcut)drafts.delete(ref)
+     sending=ref?perform('question',v,{ref}):perform('chat',v,{mode:method})
+     render()
      try{
-       const r=await (ref?perform('question',v,{ref}):perform('chat',v,{mode:method}))
-       if(token===sessionId)chat.push({text:r.text})
-     }catch(e){if(token===sessionId)chat.push({text:e.message})}
-     finally{busy=false;if(token===sessionId&&data&&tab===5)render()}
+       const r=await sending
+       if(token===sessionId&&!resetting)turn.push({text:r.text,literal:!ref&&!shortcut})
+     }catch(e){
+       if(token!==sessionId)return
+       if(!shortcut&&!drafts.has(ref))drafts.set(ref,message)
+       turn.push({text:e.message})
+     }finally{
+       if(token===sessionId){sending=null;if(data&&tab===5)render()}
+     }
    }
    box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(box.value)}}
-   if(busy)log.append(el('p','meta','Working…'))
-   const controls=toolbar(primary('Send ↑',()=>send(box.value)))
-   if(selected)controls.prepend(chip('Report #'+selected+' ×',()=>{selected=null;draft='';render()}))
+   const pending=!!sending||resetting
+   if(pending)log.append(el('p','meta',resetting?'Clearing memory…':'Working…'))
+   const submit=primary('Send ↑',()=>send(box.value))
+   submit.disabled=pending
+   const controls=toolbar(submit)
+   if(selected)controls.prepend(chip('Report #'+selected+' ×',()=>{selected=null;render()}))
    else controls.prepend(provider)
    const mic=chip('Dictate',()=>{
      const SR=window.SpeechRecognition||window.webkitSpeechRecognition
      if(!SR||!('processLocally' in SR.prototype)){status('Use the microphone on your keyboard to dictate on this device.');box.focus();return}
      try{
        voice=new SR();voice.lang='en-US';voice.processLocally=true
-       voice.onresult=e=>{box.value=draft=(box.value+' '+e.results[0][0].transcript).trim().slice(0,box.maxLength)}
+       voice.onresult=e=>{
+         if(token!==sessionId||resetting||!box.isConnected)return
+         box.value=(box.value+' '+e.results[0][0].transcript).trim().slice(0,box.maxLength)
+         box.oninput()
+       }
        voice.onerror=()=>status('Local speech unavailable. Try your keyboard microphone.')
        voice.onend=()=>{mic.textContent='Dictate';voice=null}
        voice.start();mic.textContent='Listening…'
      }catch{status('Local dictation unavailable. Try your keyboard microphone.')}
    })
+   mic.disabled=resetting
    controls.append(mic)
-   if(!selected&&['ask','quick'].includes(method))p.append(toolbar(...['Plan','Internships','Followups','My reminders'].map(v=>chip(v,()=>send(v)))))
+   if(!selected&&['ask','quick'].includes(method))p.append(toolbar(...['Plan','Internships','Followups','My reminders'].map(v=>{
+     const shortcut=chip(v,()=>send(v,true));shortcut.disabled=pending;return shortcut
+   })))
    p.append(log,box,controls,el('p','meta',selected?'Questions use filtered email excerpts. Check the original before acting.':method==='code'?'Only non-sensitive software questions. Free prompts may be reviewed.':'Keep private identifiers out of chat. Use the app controls to make changes.'))
    if(chat.length)p.append(button('Clear screen',()=>{chat=[];render()},'quiet'))
    root.append(p);log.scrollTop=log.scrollHeight
@@ -718,14 +795,15 @@ function dashboardClient(){
    headers:{'X-Phone-Desk':'1',...(code?{Authorization:'Bearer '+code}:{})},signal:AbortSignal.timeout(12000)})
  function clear(text=''){
    ++version;++sessionId;clearTimeout(timer);data=null;deadline=0;tab=0
-   voice?.abort();chat=[];draft='';method='ask';selected=null;closeSheet();status('');$('lead').textContent=''
+   voice?.abort();chat=[];drafts.clear();sending=null;resetting=false;working='';method='ask';selected=null;closeSheet();status('');$('lead').textContent=''
+   $('reconnect').hidden=true;$('stale').hidden=true
    $('app').hidden=true;$('content').replaceChildren();$('warning').replaceChildren();$('sync').textContent=''
    $('gate').hidden=false;$('pass').value='';$('message').textContent=text
    $('refresh').disabled=false;$('access').querySelector('button').disabled=false
  }
  async function load(code='',initial=false){
    const current=++version
-   $('refresh').disabled=true;$('access').querySelector('button').disabled=true
+   $('retry').disabled=$('refresh').disabled=true;$('access').querySelector('button').disabled=true
    $('message').textContent=code?'Checking code…':''
    try{
      if(code){
@@ -736,20 +814,28 @@ function dashboardClient(){
      const reply=await call('data')
      if(current!==version)return
      if(reply.status===401){clear(initial?'':'Session ended. Use your passkey or a Discord code.');return}
+     if(reply.status===403){clear('Access denied. Sign in again.');return}
      if(!reply.ok)throw Error()
      const snapshot=await reply.json()
      if(current!==version)return
+     if(!snapshot||!(snapshot.expires>snapshot.now)){clear('Session ended.');return}
      data=snapshot
      const left=Math.max(0,data.expires-data.now)
      deadline=Date.now()+left
      clearTimeout(timer);timer=setTimeout(()=>clear('Session ended.'),left)
+     $('reconnect').hidden=true;$('stale').hidden=true
      render();$('gate').hidden=true;$('app').hidden=!!document.hidden
-   }catch{if(current===version)clear('Dashboard unavailable. Reload to try again.')}
-   finally{if(current===version){$('refresh').disabled=false;$('access').querySelector('button').disabled=false}}
+   }catch{
+     if(current!==version)return
+     if(!data||Date.now()>=deadline){clear('Dashboard unavailable. Reload to try again.');return}
+     // Never reveal a backgrounded snapshot without a fresh session check.
+     if($('app').hidden)$('reconnect').hidden=false
+     else $('stale').hidden=false
+   }finally{if(current===version){$('retry').disabled=$('refresh').disabled=false;$('access').querySelector('button').disabled=false}}
  }
  $('access').onsubmit=e=>{e.preventDefault();const code=$('pass').value.trim();$('pass').value='';load(code)}
- $('refresh').onclick=()=>load()
- $('exit').onclick=async()=>{
+ $('retry').onclick=$('refresh').onclick=()=>load()
+ $('leave').onclick=$('exit').onclick=async()=>{
    clear('Signing out…')
    const current=version,submit=$('access').querySelector('button')
    submit.disabled=true
