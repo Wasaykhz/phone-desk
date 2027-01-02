@@ -1261,6 +1261,153 @@ async function signedIn(a){
  assert.equal(r.status,204)
  return {Cookie:r.headers.get('Set-Cookie').split(';')[0]}
 }
+const assignment=(i,ms,extra={})=>({...fakeRow(i),kind:'study',domain:'campus.example.org',title:'Lab assignment '+i,deadline:stampUTC(ms),...extra})
+test('Phase 17 · PKT day boundaries, seven calendar days and past times do not overlap',async t=>{
+ const a=await flow(t),clock=Date.now
+ const midnight=Math.floor((now+18000000)/day)*day-18000000+2*day
+ assert.equal(await a.push(packet([
+   assignment(8,midnight-60000),assignment(9,midnight),assignment(10,midnight-7200000),
+   assignment(11,midnight+6*day-60000),assignment(12,midnight+6*day)
+ ])),204)
+ try{
+   Date.now=()=>midnight-3600000
+   for(const q of ['deadlines today','What is due today?','aaj kya due hai?','آج کیا جمع کرانا ہے؟']){
+     const s=await chat10(a.run,q)
+     assert.match(s,/Lab assignment 8/);assert.doesNotMatch(s,/Lab assignment (?:9|10)/)
+     assert.match(s,/23:59 PKT/);assert.match(s,/scan stale/)
+   }
+   const tomorrow=await a.run('deadlines tomorrow')
+   assert.match(tomorrow,/Lab assignment 9/);assert.match(tomorrow,/00:00 PKT/)
+   const week=await a.run('deadlines week')
+   assert.match(week,/Lab assignment 8[\s\S]*Lab assignment 9[\s\S]*Lab assignment 11/)
+   assert.doesNotMatch(week,/Lab assignment (?:10|12)/)
+   assert.match(await a.run('deadlines past'),/Lab assignment 10[\s\S]*does not establish/)
+ }finally{Date.now=clock}
+})
+test('Phase 17 · ambiguous dates and later changes stay out of timed suggestions and deadline offsets',async t=>{
+ const a=await appFixture(t)
+ const first=assignment(7,now+day)
+ assert.equal(await a.push(packet([first,
+   assignment(8,now+day,{deadline:'Jan 4 2027'}),
+   assignment(9,now+day,{deadline:'2027-01-04 13:00'}),
+   assignment(10,now+day,{summary:'Revised deadline.'}),
+   assignment(11,now+day,{thread:first.thread,ts:now,deadline:'',summary:'Submission postponed.'})
+ ])),204)
+ const check=await a.run('deadlines check')
+ assert.match(check,/Newer update #8/);assert.match(check,/Check date, time and zone/)
+ assert.doesNotMatch(check,/Try remind/)
+ assert.doesNotMatch(await a.run('deadlines'),/Lab assignment/)
+ assert.equal((await a.snapshot()).reports.find(x=>x.id===4).due,null)
+ assert.match(await a.run('remind 4 2h before deadline'),/Newer update #8/)
+ assert.match(await a.run('remind 7 2h before deadline'),/No reliable deadline/)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM reminders').get().n,0)
+})
+test('Phase 17 · task saves are unique and complete or reopen in either channel without cancelling reminders',async t=>{
+ const a=await appFixture(t)
+ await a.push(packet([assignment(7,now+day)]))
+ assert.match(await a.run('task #4'),/Planner task added/)
+ assert.match(await a.run('task 4'),/already open/)
+ const [item]=(await a.snapshot()).todos
+ assert.match(item.label,/Review report #4 · Lab assignment 7/)
+ assert.doesNotMatch(JSON.stringify(a.sql.prepare('SELECT * FROM desk_todos').all()),/Lab assignment|Review report|campus/)
+ assert.match(await a.run('deadlines gaps'),/Task open/)
+ await a.run('remind 4 in 30m')
+ assert.match(await a.run('task done 4'),/marked done/)
+ assert.equal((await a.snapshot()).todos[0].done,true)
+ assert.match(await a.run('task 4'),/already done/)
+ assert.match(await a.run('task reopen 4'),/reopened/)
+ await a.send('task','done',{ref:item.id})
+ assert.match(await a.run('deadlines'),/Task done/)
+ assert.equal((await a.snapshot()).reminders.length,1)
+ await a.send('task','remove',{ref:item.id})
+ assert.equal((await a.snapshot()).todos.length,0)
+ assert.match(await a.run('task done 4'),/No linked task/)
+})
+test('Phase 17 · future coverage requires a pending linked reminder strictly before the deadline',async t=>{
+ const a=await flow(t)
+ await a.push(packet([assignment(7,now+day)]))
+ const gaps=()=>a.run('deadlines gaps')
+ assert.match(await gaps(),/Try remind 4 2h before deadline/)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM reminders').get().n,0)
+ await a.run('remind 4 in 30m')
+ assert.doesNotMatch(await gaps(),/Lab assignment/)
+ assert.match(await a.run('deadlines'),/Reminder .*PKT/)
+ a.sql.prepare('UPDATE reminders SET due=?').run(Math.floor((now+day)/60000)*60000)
+ assert.match(await gaps(),/at or after deadline/)
+ for(const state of ['failed','sending','uncertain']){
+   a.sql.prepare('UPDATE reminders SET state=?,due=?').run(state,now+60000)
+   const r=await gaps()
+   assert.ok(r.includes('Check /tasks · '+state));assert.doesNotMatch(r,/Try remind/)
+ }
+ a.sql.prepare("UPDATE reminders SET state='pending',due=?").run(now-60000)
+ assert.match(await gaps(),/past reminder time/)
+ await a.run('task 4');await a.run('task done 4')
+ assert.doesNotMatch(await gaps(),/Lab assignment/)
+ assert.match(await a.run('deadlines'),/Task done/)
+})
+test('Phase 17 · only explicit owner commands create tasks, and invalid input cannot write',async t=>{
+ const a=await appFixture(t)
+ assert.equal(await a.run('task 1',undefined,'outsider'),'')
+ assert.equal(await a.run('deadlines',undefined,'outsider'),'')
+ for(const q of ['task the first one','task 1 and remind 1 in 30m','task 0','task 1\nsave 1','please task 1','task 9999'])await a.run(q)
+ assert.match(await chat10(a.run,'task 1'),/Nothing changed/)
+ assert.match((await a.send('chat','task 1',{mode:'ask'})).text,/Nothing changed/)
+ for(const table of ['desk_todos','reminders','opportunities'])assert.equal(a.sql.prepare('SELECT count(*) n FROM '+table).get().n,0)
+ const event='3344556677889900'
+ assert.match(await a.run('task 1',event),/added/)
+ assert.equal(await a.run('task 2',event),'')
+ assert.equal((await a.snapshot()).todos.length,1)
+})
+test('Phase 17 · ignored and expired reports cannot supply task titles or create tasks',async t=>{
+ const a=await appFixture(t)
+ await a.push(packet([assignment(7,now+day),assignment(8,now+day)]))
+ await a.run('task 4');await a.run('ignore 4')
+ a.sql.exec('UPDATE report_items SET expires=1 WHERE seq=5')
+ for(const id of [4,5])assert.match(await a.run('task '+id),/No active report/)
+ assert.doesNotMatch(await a.run('deadlines'),/Lab assignment/)
+ assert.match(await a.run('remind 4 2h before deadline'),/hidden/)
+ assert.equal((await a.snapshot()).todos[0].label,'Review report #4')
+ await a.run('restore 4')
+ assert.match((await a.snapshot()).todos[0].label,/Lab assignment 7/)
+ a.sql.exec('DELETE FROM report_items WHERE seq=4')
+ assert.equal((await a.snapshot()).todos[0].label,'Review report #4')
+})
+test('Phase 17 · chat reads use no AI, maintain separate selections and respect partial coverage',async t=>{
+ const a=await appFixture(t)
+ a.env.AI_ENABLED='no'
+ await a.run('jobs')
+ const before=await a.run('context')
+ await a.push(packet([assignment(7,now+day)],{partial:true,at:now+1500}))
+ const result=(await a.send('chat','which deadlines need reminders?',{mode:'quick'})).text
+ assert.match(result,/partial scan/);assert.match(result,/Lab assignment 7/)
+ assert.match(result,/Open Gmail/);assert.doesNotMatch(result,/Please review|campus\.example/)
+ assert.equal(await a.run('context'),before)
+ assert.match((await a.send('read','context')).text,/deadlines.*1 → #4/)
+ assert.equal(a.sql.prepare('SELECT COUNT(*) n FROM asks').get().n,0)
+ assert.equal(a.sql.prepare('SELECT COUNT(*) n FROM ai_external').get().n,0)
+})
+test('Phase 17 · pages stay in time order with bounded output and selection follows displayed order',async t=>{
+ const a=await flow(t)
+ await a.push(packet(Array.from({length:6},(_,i)=>assignment(i+10,now+(8-i)*3600000,{title:'Exercise '+i+' '+'word '.repeat(17)}))))
+ const first=await a.run('deadlines')
+ assert.ok(first.length<=1900);assert.doesNotMatch(first,/Shortened/)
+ assert.match(first,/Exercise 5[\s\S]+Exercise 4[\s\S]+Next · deadlines upcoming 2/)
+ assert.match(await a.run('context'),/1 → #9 · 2 → #8/)
+ const second=await a.run('deadlines 2')
+ assert.match(second,/Exercise 1[\s\S]+Exercise 0/);assert.doesNotMatch(second,/Exercise 5/)
+ assert.match(await a.run('context'),/1 → #5 · 2 → #4/)
+ assert.match(await a.run('deadlines 3'),/No results on this page/)
+})
+test('Phase 17 · capacity, unavailable configuration, stale and capped coverage are explicit',async t=>{
+ const a=await appFixture(t)
+ for(let i=0;i<40;i++)await a.send('todo','Read chapter '+i)
+ assert.match(await a.run('task 1'),/40-task limit/)
+ for(let i=0;i<5;i++)assert.equal(await a.push(packet(Array.from({length:8},(_,j)=>assignment(20+i*8+j,now+day,{ts:now})))),204)
+ assert.match(await a.run('deadlines'),/latest 40 only/)
+ assert.equal((await a.snapshot()).todos.length,40)
+ delete a.env.DESK_SIGNING_KEY
+ assert.match(await a.run('task 2'),/Planner unavailable/)
+})
 test('Phase 16 · app and Discord share general chat without leaking private reports or saved preferences into standalone mode',async t=>{
  const a=await appFixture(t),calls=[]
  a.env.AI={run:async(_,opts)=>{calls.push(opts.messages);return {response:'Example reply'}}}

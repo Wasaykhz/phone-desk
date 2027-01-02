@@ -1,3 +1,5 @@
+import {deadlineQuery,deadlineView} from './reports/deadlines.mjs'
+import {reportTask} from './reports/app.mjs'
 import {chatIntent,resolveChat} from './reports/conversation.mjs'
 import {notifyDevice} from './reports/device.mjs'
 import {dashboardCommand,dashboardFetch} from './reports/dashboard.mjs'
@@ -213,6 +215,8 @@ function localRoute(i){
   if(!['ask','quick'].includes(i.data.name))return ''
   const q=i.data.options?.find(o=>o.name==='question')?.value
   if(typeof q!=='string'||q.length>250||/[\r\n\0]/.test(q))return ''
+  if(deadlineQuery(q))return 'deadlines'
+  if(/^task(?: (?:done|reopen))? #?[0-9]+$/i.test(q.trim()))return 'task-help'
   if(opportunityView(q.trim().toLowerCase()))return 'opportunities'
   const intent=coachIntent(q)
   if(intent)return intent
@@ -627,6 +631,7 @@ async function command(i,env,session,origin) {
   const opts=Object.fromEntries((i.data.options||[]).map(x=>[x.name,x.value]));
   const n=Date.now();
   const route=localRoute(i)
+  if(route==='task-help')return 'Nothing changed. Use /desk request:task N with a report number to add a Planner task.'
   if(route==='guide')return 'No change. Use /desk request:profile help to choose what to save.'
   if(route)opts.request=opts.question
   switch (route?'desk':i.data.name) {
@@ -643,6 +648,14 @@ async function command(i,env,session,origin) {
             return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
           }
           const c=coachContext(env,n,session)
+          const dates=deadlineQuery(q)
+          if(dates)return await deadlineView(c,dates)
+          if(!route&&/^task(?: |$)/.test(q)){
+            const task=/^task(?: (done|reopen))? #?([1-9]\d{0,7})$/.exec(q)
+            if(!task)return 'Nothing changed. Use task N, task done N or task reopen N with a report number.'
+            if(!hasRoot(env))return 'Planner unavailable. Check /health.'
+            return await reportTask(c,Number(task[2]),task[1]||'add')
+          }
           if(!route&&/^(?:remember(?: |$)|profile help$|clear (?:profile|goal|language|style|skills)$)/.test(q))return profileReply(c,q)
           if(!route||route==='opportunities'){
             const result=await opportunityReply({...c,pipelineSchema},q)

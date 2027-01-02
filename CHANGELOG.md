@@ -2,6 +2,12 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 17 · Email deadlines, Planner tasks and reminders
+
+- Ask for upcoming email deadlines in Pakistan time, review unclear dates separately and see which reports need a reminder. Each entry links to the original Gmail thread.
+- Use a report number to add, complete or reopen a personal Planner task from Discord. The app displays titles from the current snapshot without copying them into saved tasks.
+- Flag earlier dates when a newer message in the same thread contains a date or a change notice. Deadline-based reminders check for updates before scheduling. Existing reminders stay unchanged. See the [command guide](docs/commands.md#check-email-deadlines-and-add-planner-tasks).
+
 ## Phase 16 · Returning to earlier conversations
 
 - Review recent questions or recover a saved reply without a model call. English, Roman Urdu and Urdu recap phrases work in general Cloudflare chat.

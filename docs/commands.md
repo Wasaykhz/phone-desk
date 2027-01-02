@@ -43,6 +43,29 @@ Open **Health** to check each morning and evening briefing. The next planned tim
 
 The history covers the original seven-day check. Refreshing it cannot restart the check or send another DM. To see totals in Discord, use `/desk request:week`.
 
+## Check email deadlines and add Planner tasks
+
+In Discord, use `/desk` and enter a request below. You can also ask for the deadline views in general Cloudflare Chat, `/ask` or `/quick`. These views run locally without a model call.
+
+| Request | What you see |
+| --- | --- |
+| `deadlines` | Upcoming timed deadlines in chronological order with Gmail links, Planner status and linked reminders. |
+| `deadlines today` or `deadlines tomorrow` | Future times on that Pakistan calendar day. Try “What’s due today?”, “Aaj kya due hai?” or “آج کیا جمع کرانا ہے؟”. |
+| `deadlines week` | From now through the end of the next six Pakistan calendar days. |
+| `deadlines check` | Dates with missing details, change notices or a more recent dated update in the same thread. Verify these in Gmail. |
+| `deadlines gaps` | Upcoming deadlines with no completed linked task and no pending linked reminder scheduled between now and the deadline. |
+| `deadlines past` | Times that have passed. Check your own submission records before assuming work is late. |
+
+Each view reads up to 40 recent active reports, excluding hidden items. Four appear per page. Use `deadlines gaps 2` for the second page. Stale, partial and capped scans are marked. A date needs a full calendar date, time and explicit PKT or UTC zone to appear in a timed view. These are dates from email excerpts. Verify them in Gmail before acting.
+
+For example, after checking report 41, use these private Discord commands. Substitute the actual report number.
+
+1. `/desk request:task 41` adds one task to Phone Desk Planner. Repeat requests keep the same task and its completion state.
+2. `/desk request:remind 41 2h before deadline` separately requests a timed reminder. A suggestion alone schedules nothing. Check `/tasks` if a reminder is late, failed or unconfirmed.
+3. `/desk request:task done 41` completes the task. Use `/desk request:task reopen 41` to reopen it. The Planner checkbox works too. Completion leaves reminders and Google Tasks unchanged.
+
+The deadline view only matches reminders explicitly linked to that report. Free-text reminders and other calendar alerts are separate. Deadline offsets require a visible report. When more than 40 newer active reports would need checking, verify the date yourself and set an explicit time. Existing reminders do not move when an email changes a date.
+
 ## A five-minute review
 
 | Request | What to expect |

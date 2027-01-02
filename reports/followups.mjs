@@ -13,10 +13,32 @@ export function strictDeadline(value){
  if(!/^(?:20\d\d-\d\d-\d\d|(?:\d{1,2} [a-z]+|[a-z]+ \d{1,2}),? 20\d\d) (?:at )?(?:\d{1,2}:\d\d(?: ?[ap]m)?|\d{1,2} ?[ap]m) (?:pkt|utc)$/i.test(value))return NaN
  return deadlineTime(value,0)??NaN
 }
+const dateChanged=x=>/\b(cancelled|canceled|postponed|rescheduled|extended|revised deadline|deadline changed)\b/i.test(x.title+' '+x.summary)
+// Input is newest first, including follow-ups with no replacement date.
+// Keep the thread comparison in memory, never persist thread identifiers.
+export function assessDates(items){
+ const latest=new Map()
+ return items.map(x=>{
+   const newer=latest.get(x.thread),changed=dateChanged(x)
+   if(!newer&&(x.deadline||changed))latest.set(x.thread,x.seq)
+   const time=strictDeadline(x.deadline)
+   const reason=newer?'Newer update #'+newer:changed?'Change mentioned':!Number.isFinite(time)?'Check date, time and zone':''
+   return {due:reason?null:time,reason}
+ })
+}
+export async function checkNewerDate(ctx,x){
+ const {results}=await ctx.sql("SELECT * FROM report_items WHERE expires>? AND received<=? AND COALESCE(request,'')!='desk-ignore' AND (received>? OR (received=? AND seq>?)) ORDER BY received DESC,seq DESC LIMIT 41",ctx.n,ctx.n,x.ts,x.ts,x.seq).all()
+ if(results.length>40)return 'Too many newer reports to verify this date. Check Gmail and set a specific time in PKT.'
+ if(results.length){
+   const {reason}=assessDates([...(await ctx.read(results)),x]).at(-1)
+   if(reason)return reason+'. Check Gmail before scheduling. No reminder added.'
+ }
+ return ''
+}
 export function deadlineReminder(input,x,n){
  const offset=input.match(/^([1-9]\d{0,3})(m|h|d) before deadline$/)
  const deadline=strictDeadline(x.deadline)
- if(!offset||!Number.isFinite(deadline)||/\b(cancelled|canceled|postponed|rescheduled|extended)\b/i.test(x.title+' '+x.summary))
+ if(!offset||!Number.isFinite(deadline)||dateChanged(x))
    return {error:'No reliable deadline time. Verify the original date and zone, then use remind '+x.seq+' YYYY-MM-DD HH:MM in PKT.'}
  const lead=+offset[1]*({m:60000,h:hour,d:day})[offset[2]]
  if(lead<300000||deadline-lead<=n)return {error:'Choose a future reminder at least 5 minutes before the deadline.'}
@@ -81,7 +103,7 @@ async function followupList(ctx,automatic){
  const suggestions=[]
  for(const [i,x] of items.entries()){
    const row=results[i],age=n-(row.changed??x.ts),deadline=strictDeadline(x.deadline)
-   if(/\b(cancelled|canceled|postponed|rescheduled|extended)\b/i.test(x.title+' '+x.summary))continue
+   if(dateChanged(x))continue
    let reason='',priority=0
    if(row.stage==='applied'){
      if(age>=3*day){reason='Applied 3+ days ago. Check for a reply.';priority=3}
