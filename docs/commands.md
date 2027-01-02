@@ -12,6 +12,8 @@ Use the private server channel configured for the bot. Choose a slash command an
 6. To end access remotely, run `/desk request:dashboard signout`. It also cancels an unused code and pending sign-in. You can still sign in again with a registered passkey.
 7. Sign out when finished. The session expires in 30 minutes. A new sign-in replaces it. Use `/desk request:dashboard lock` in Discord to revoke the session, unused codes, registered passkey and browser subscription. This leaves AgentRing and Discord settings unchanged.
 
+**Settings** shows session expiry and the last reported passkey and browser alert registrations. Registration does not confirm delivery or identify the device. **Lost device help** and **How to clear one preference** show private Discord instructions only. **Clear** and **Clear & pause** in Conversation memory affect the whole saved conversation, preferences and report selections.
+
 | View | What you can do |
 | --- | --- |
 | Home | Search this snapshot, customize four shortcuts, review upcoming dates or start a reminder |

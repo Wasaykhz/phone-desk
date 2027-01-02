@@ -2822,3 +2822,35 @@ test('Frontend · deadline pages keep the selected mode and ignore replies after
  await request
  assert.ok(!get('sheet').open)
 })
+
+test('Frontend · access help distinguishes sign-out, registration and lost-device lock without changing access',async t=>{
+ const {a,go,get,visible,text,click,calls,responses}=await frontend(t)
+ go('Settings')
+ assert.match(visible(),/Session ends .*PKT.*Passkey · none reported · Browser alerts · none reported/)
+ const d=await a.snapshot()
+ d.device={passkey:true,push:true}
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick()
+ assert.match(visible(),/Passkey · registered · Browser alerts · registered/)
+ assert.match(visible(),/Sign out ends this session/)
+ const before=calls.length
+ click('Lost device help')
+ assert.match(text(get('body')),/dashboard signout.*keeping registrations.*dashboard lock.*remove.*alerts.*visible/)
+ assert.equal(before,calls.length)
+})
+
+test('Frontend · individual preference help is local and keeps memory and other preferences intact',async t=>{
+ const {a,get,go,click,text,calls}=await frontend(t)
+ await a.send('profile','python',{mode:'skills'})
+ const profile=async()=>(await a.send('read','profile')).text
+ const saved=await profile()
+ assert.match(saved,/python/i)
+ go('Settings')
+ const before=calls.length
+ click('How to clear one preference')
+ const help=text(get('body'))
+ for(const field of ['goal','skills','language','style'])assert.ok(help.includes('/desk request:clear '+field))
+ assert.match(help,/full skill list/)
+ assert.equal(calls.length,before)
+ assert.equal(await profile(),saved)
+})
