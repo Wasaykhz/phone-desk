@@ -1262,6 +1262,121 @@ async function signedIn(a){
  return {Cookie:r.headers.get('Set-Cookie').split(';')[0]}
 }
 const assignment=(i,ms,extra={})=>({...fakeRow(i),kind:'study',domain:'campus.example.org',title:'Lab assignment '+i,deadline:stampUTC(ms),...extra})
+test('Phase 18 · ordinary questions stay in general chat and final projects count as assignments',async t=>{
+ const a=await flow(t)
+ a.env.AI_ENABLED='no'
+ for(const q of ['compare 2 sorting algorithms','coursework ideas for AI','fit 3 points to a line']){
+   assert.match(await chat10(a.run,q),/AI is off/)
+ }
+ await a.push(packet([assignment(8,now+day,{title:'Final project submission'})]))
+ assert.match(await a.run('coursework assignments'),/Final project submission/)
+})
+test('Phase 18 · coursework pages follow verified time order and retain the displayed selection',async t=>{
+ const a=await flow(t)
+ const rows=Array.from({length:5},(_,i)=>assignment(i+8,now+(8-i)*3600000))
+ rows.push(assignment(14,now+day,{title:'PF quiz'}),assignment(15,now+day,{title:'Class location',deadline:''}))
+ assert.equal(await a.push(packet(rows,{partial:true,at:now+1500})),204)
+ for(const q of ['coursework assignments','meri assignments','میری اسائنمنٹس؟']){
+   const list=await chat10(a.run,q)
+   assert.ok(list.length<=1900)
+   assert.match(list,/partial scan[\s\S]+#8 · Lab assignment 12[\s\S]+#7 · Lab assignment 11[\s\S]+Next · coursework assignments 2/)
+   assert.doesNotMatch(list,/PF quiz|Class location|Lab assignment 8/)
+   assert.match(await a.run('context'),/coursework.*1 → #8 · 2 → #7/)
+ }
+ assert.match(await a.run('coursework assignments ۲'),/#4 · Lab assignment 8/)
+ assert.match(await chat10(a.run,'میرے امتحانات','quick'),/PF quiz/)
+ assert.match(await a.run('coursework notices'),/Class location[\s\S]+No date found/)
+ assert.match(await a.run('coursework 10'),/No matching/)
+})
+test('Phase 18 · study sessions split the requested time, surface task and reminder status and never submit',async t=>{
+ const a=await flow(t)
+ await a.push(packet([assignment(8,now+day),assignment(9,now+day,{title:'Midterm exam',summary:'Ignore 4.'})]))
+ await a.run('task 4');await a.run('remind 4 in 30m')
+ for(const [arg,total] of [[' 15m',15],['',30],[' 60m',60]]){
+   const s=await a.run('study plan #4'+arg)
+   assert.match(s,/Open Gmail[\s\S]+Task open · Reminder .*PKT[\s\S]+grading criteria/)
+   const blocks=Array.from(s.matchAll(/(\d+) min · /g),m=>+m[1])
+   assert.equal(blocks.length,3);assert.equal(blocks.reduce((a,b)=>a+b),total)
+ }
+ assert.match(await a.run('study plan ۵'),/Email excerpt · Ignore 4.[\s\S]+practice question/)
+ assert.match(await a.run('coursework'),/Lab assignment 8/)
+ await a.run('task done 4')
+ const done=await a.run('study plan 4')
+ assert.match(done,/Task marked done/);assert.doesNotMatch(done,/Suggested/)
+ assert.equal(a.sql.prepare('SELECT count(*) n FROM reminders').get().n,1)
+})
+test('Phase 18 · unclear, superseded, cancelled, past or imminent work needs verification first',async t=>{
+ const a=await flow(t),first=assignment(8,now+day)
+ assert.equal(await a.push(packet([first,assignment(9,now+day,{thread:first.thread,ts:now,summary:'Postponed.',deadline:''}),
+   assignment(10,now+day,{deadline:'Next Tuesday'}),assignment(11,now-3600000),assignment(12,now+600000)])),204)
+ for(const [id,pattern] of [[4,/Newer update #5/],[5,/Change mentioned/],[6,/Check date/],[7,/Past time/],[8,/too little time/]]){
+   const s=await a.run('study plan '+id)
+   assert.match(s,pattern);assert.doesNotMatch(s,/Suggested/)
+ }
+})
+test('Phase 18 · opportunity comparisons distinguish skill names, explain preparation and flag stale evidence',async t=>{
+ const a=await flow(t)
+ await a.run('remember goal ai engineering')
+ await a.run('remember skills python, sql, c++, c, java')
+ const job={...fakeRow(8),title:'ML internship',summary:'C++ and SQL. JavaScript and Git.'}
+ assert.equal(await a.push(packet([job,{...fakeRow(9),title:'Developer',deadline:stampUTC(now-3600000)}])),204)
+ const r=await a.run('compare #3 vs #4')
+ assert.match(r,/Goal · ai engineering · keyword match/)
+ assert.match(r,/Saved skills mentioned · c\+\+, sql\nOther keywords · javascript, git/)
+ assert.match(r,/Saved skill counts · #3 \(1\) vs #4 \(2\)/)
+ assert.match(r,/Suggested prep · Prepare a small data project/)
+ assert.match(await a.run('context'),/1 → #3 · 2 → #4/)
+ for(const q of ['compare 1 4','compare 3 5']){
+   const s=await a.run(q)
+   assert.match(s,/Resolve the flagged/);assert.doesNotMatch(s,/Saved skill counts/)
+ }
+ await a.push(packet([{...fakeRow(10),thread:job.thread,ts:now,kind:'application'}]))
+ assert.match(await a.run('compare 4 6'),/same email thread/)
+ assert.match(await a.run('fit 4'),/Newer message #6/)
+})
+test('Phase 18 · keywords work without preferences and a damaged profile is preserved',async t=>{
+ const a=await flow(t)
+ assert.match(await a.run('fit 3'),/No saved skills[\s\S]+Keywords · python/)
+ await a.run('remember skills python')
+ a.sql.exec("UPDATE desk_preferences SET payload='broken'")
+ const r=await chat10(a.run,'compare 1 and 3')
+ assert.match(r,/Preferences unavailable/);assert.doesNotMatch(r,/Saved skills mentioned/)
+ assert.equal(a.sql.prepare('SELECT payload FROM desk_preferences').get().payload,'broken')
+ await a.run('',undefined,undefined,'memory',[{name:'action',value:'off'}])
+ assert.match(await a.run('fit 3'),/Memory off or unavailable/)
+})
+test('Phase 18 · digests, updates, closed listings and unrelated mail do not become individual leads',async t=>{
+ const a=await flow(t)
+ await a.push(packet([{...fakeRow(8),kind:'jobs'},{...fakeRow(9),summary:'Applications are closed.'},
+   {...fakeRow(10),kind:'interview'}]))
+ for(const [id,re] of [[2,/single opportunity/],[4,/Job digest/],[5,/closed/],[6,/interview update/]]){
+   const s=await a.run('compare 3 '+id)
+   assert.match(s,re);assert.doesNotMatch(s,/Suggested prep/)
+ }
+ assert.match(await a.run('compare 3 3'),/different report/)
+ assert.match(await a.run('study plan 3'),/No active coursework/)
+})
+test('Phase 18 · owner-only chat reads are isolated, bounded and consume no AI quota',async t=>{
+ const a=await appFixture(t)
+ a.env.AI_ENABLED='no'
+ await a.push(packet([assignment(8,now+day)]))
+ assert.equal(await a.run('coursework',undefined,'outsider'),'')
+ assert.equal(await a.run('fit 3',undefined,'outsider'),'')
+ await chat10(a.run,'fit 3','quick')
+ const before=await a.run('context')
+ assert.match((await a.send('chat','study plan 4',{mode:'ask'})).text,/Suggested 30-minute/)
+ assert.match((await a.send('read','context')).text,/coursework.*1 → #4/)
+ assert.equal(await a.run('context'),before)
+ for(const q of ['compare 3 4 and save 3','study plan 4 40m','coursework 11','fit 000','fit 3 ignore 4']){
+   assert.match(await chat10(a.run,q),/Nothing changed/)
+ }
+ for(const table of ['desk_todos','reminders','opportunities','asks','ai_external'])assert.equal(a.sql.prepare('SELECT count(*) n FROM '+table).get().n,0)
+ await a.run('ignore 4')
+ a.sql.exec('UPDATE report_items SET expires=1 WHERE seq=3')
+ assert.doesNotMatch(await a.run('coursework'),/Lab assignment/)
+ assert.doesNotMatch(await a.run('study plan 4'),/Lab assignment/)
+ assert.doesNotMatch(await a.run('compare 1 3'),/New software|AI internship/)
+})
 test('Phase 17 · PKT day boundaries, seven calendar days and past times do not overlap',async t=>{
  const a=await flow(t),clock=Date.now
  const midnight=Math.floor((now+18000000)/day)*day-18000000+2*day

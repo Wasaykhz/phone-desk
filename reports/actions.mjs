@@ -15,6 +15,7 @@ const help=[
  '**Read**  ·  details 15, summary 15, draft 15, deadline 15, who sent #15?, what does #15 require?',
  '**Track**  ·  save 15, applied 15, ignore 15, restore 15. Applied only records your status.',
  '**Remind**  ·  remind 15 in 30m, remind 15 tomorrow 6pm, remind 15 2027-01-03 18:00. All times PKT.',
+ '**Study and career** · coursework, coursework exams, study plan 15 30m, fit 15, compare 15 16.',
  '**Deadlines** · deadlines, deadlines today, deadlines check, deadlines gaps. Try task 15, task done 15 or task reopen 15.',
  '**Alerts** · remind 15 2h before deadline (requires date, time and PKT or UTC). Use snooze ID in 30m with a /tasks ID.',
  '**Follow-ups** · followups, dismiss 15, followups off, followups on. Only you receive suggestions.',

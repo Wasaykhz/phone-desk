@@ -66,6 +66,22 @@ For example, after checking report 41, use these private Discord commands. Subst
 
 The deadline view only matches reminders explicitly linked to that report. Free-text reminders and other calendar alerts are separate. Deadline offsets require a visible report. When more than 40 newer active reports would need checking, verify the date yourself and set an explicit time. Existing reminders do not move when an email changes a date.
 
+## Review coursework and compare opportunities
+
+Enter these requests in Discord via `/desk`, `/ask` or `/quick`, or in the dashboard’s general Cloudflare chat. Replace example numbers with the report IDs shown beside the titles. These requests run inside Phone Desk even when AI is off.
+
+| Request | What you see |
+| --- | --- |
+| `coursework` | Campus reports with future timed items first, linked Planner status, reminders and Gmail links. |
+| `coursework assignments`, `coursework exams`, `coursework notices` | Four results per page. Try `coursework assignments 2`, “meri assignments” or “میرے امتحانات”. English keywords in titles and excerpts determine the category. |
+| `study plan 41` | A short excerpt and a suggested 30-minute session for that report. Use `study plan 41 15m` or `study plan 41 60m` to change the duration. |
+| `fit 42` | Skill keywords from a single opportunity and a suggested way to prepare. |
+| `compare 42 43` | Two separate leads in the requested order. Check flagged dates and newer messages in Gmail. |
+
+The views use the latest 40 active, visible reports across all categories. Only reports classified as study or campus mail appear in coursework. A missing date leaves the schedule unknown. A changed, unclear, past or imminent deadline or a completed task prompts a check before more work. Verify changes in the course portal. No study session is scheduled and no work is submitted.
+
+To personalize comparisons, use `/desk request:remember skills python, sql, git` or `/desk request:remember goal ai engineering`. Each replaces that saved field. Use `/desk request:profile help` for the supported keywords. A match counts each distinct saved skill once. Mentions can be optional, negated or incomplete. Check eligibility and availability in the original posting. Job digests and application updates need separate review. No application is sent.
+
 ## A five-minute review
 
 | Request | What to expect |

@@ -98,11 +98,17 @@ export function coachIntent(input){
  if(/^(?:why this one|why (?:this|it|the (?:first|second|third) one)|why #\d{1,8}|yeh? kyun|yeh? kyu|is ko kyun|یہ کیوں)$/.test(q))return 'why'
  return ''
 }
-export function rank(x,p){
+export function skillTerms(x,skills=choices.skills){
  const body=x.title+' '+x.summary
- const skills=(p.skills||[]).filter(s=>new RegExp('(?:^|[^a-z0-9+])'+s.replaceAll('+','\\+')+'(?![a-z0-9+#])','i').test(body))
+ return skills.filter(s=>new RegExp('(?:^|[^a-z0-9+])'+s.replaceAll('+','\\+')+'(?![a-z0-9+#])','i').test(body))
+}
+export function goalMatch(x,goal){
+ return goals[choices.goal.indexOf(goal)]?.test(x.title+' '+x.summary)??false
+}
+export function rank(x,p){
+ const skills=skillTerms(x,p.skills||[])
  const goal=p.goal||'ai engineering'
- const fits=goals[choices.goal.indexOf(goal)].test(body)
+ const fits=goalMatch(x,goal)
  const reasons=[fits?goal+(p.goal?'':' (default)'):'',...skills,x.deadline?'deadline listed':'',
    ['interview','application'].includes(x.kind)?'application update':''].filter(Boolean)
  return {x,reasons,score:(fits?6:0)+skills.length*3+(x.deadline?2:0)+(x.kind==='interview'?8:x.kind==='application'?4:0)}

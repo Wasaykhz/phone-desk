@@ -2,6 +2,12 @@
 
 [Production deployments](https://github.com/Wasaykhz/phone-desk/deployments/production) · [Builds and test logs](https://github.com/Wasaykhz/phone-desk/actions/workflows/ci.yml) · [Source history](https://github.com/Wasaykhz/phone-desk/commits/main/)
 
+## Phase 18 · Coursework and opportunity reviews
+
+- Filter campus notices, see linked tasks and reminders, and request a 15, 30 or 60 minute study session for one report.
+- Review a single opportunity or compare two email excerpts against saved skills. The [command guide](docs/commands.md#review-coursework-and-compare-opportunities) explains coverage and limits.
+- All four requests run locally in the Worker. They leave tasks, reminders, applications and mailbox contents unchanged.
+
 ## Phase 17 · Email deadlines, Planner tasks and reminders
 
 - Ask for upcoming email deadlines in Pakistan time, review unclear dates separately and see which reports need a reminder. Each entry links to the original Gmail thread.

@@ -39,6 +39,10 @@ Shortlists and thread comparisons use existing encrypted reports inside the Work
 
 Neither an incoming email nor generated text changes a stage. Only the owner's explicit command does so. A matching thread suggests a connection and does not prove an application outcome. No additional model, mailbox permission or external recipient is involved.
 
+## Coursework and skill comparisons
+
+These requests use existing filtered reports, linked reminders, Planner status and optional saved preferences inside the Worker. The response can show an excerpt, skill names and private Gmail links in the owner’s chat. Only the usual report selection is remembered when memory is enabled. No new profile fields, model calls or mail access are required. Study prompts and preparation ideas come from fixed templates. They cannot confirm university submissions or job eligibility.
+
 ## Reminder privacy
 
 The Worker evaluates deadlines and possible follow-ups locally using existing filtered records. This adds no model call, permission or external destination. Report reminder notes contain a numeric reference and command. Keep custom reminder notes non-sensitive. A snooze reuses the note and replaces its ID.
