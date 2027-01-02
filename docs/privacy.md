@@ -27,6 +27,8 @@ One optional discoverable passkey can be enrolled during the first five minutes 
 
 The snapshot includes titles, categories, dates, reminder notes and references, task labels, tracker aliases and stages, counts and selected health records. Report actions can return excerpts and Gmail links. Personal task labels are encrypted and persist until deleted. Reminder notes remain separate. Only the theme is stored in local storage. The service worker handles generic push notifications and does not cache private responses. No external fonts, analytics or scripts are loaded.
 
+A linked Planner task stores the report number in its numeric task ID, a completion flag, creation time and an encrypted generic label. The app adds a title only when that report is in the current visible snapshot. Removing or hiding the report leaves the task with its generic label. Remove the task in Planner to delete it. Deadline views compare retained messages in memory and do not store a separate inbox or send data to a model.
+
 Browser push is opt-in. The Worker stores the subscription and application server key material encrypted, and sends generic reminders or briefing notices to a supported browser push endpoint. These notices can appear on a locked screen after sign-out. Disable them under Alerts. No device alert proves that a user saw a message.
 
 The app shares general Cloudflare conversation memory with Discord and keeps report positions separate. External providers are chosen manually. Never paste secrets or sensitive coursework. The app cannot submit applications or send email. On-device speech recognition is requested only on a user gesture.

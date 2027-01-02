@@ -5,7 +5,7 @@ import {deviceSetup,deviceStatus,passkey,webPush} from './device.mjs'
 import {appAction,todoList} from './app.mjs'
 import {weekSummary} from './week.mjs'
 import {dashboardPage} from './screen.mjs'
-import {strictDeadline} from './followups.mjs'
+import {assessDates} from './followups.mjs'
 import {internshipSignal} from './opportunities.mjs'
 const ddl=`CREATE TABLE IF NOT EXISTS desk_web (
  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
@@ -84,11 +84,10 @@ async function snapshot(c,expires){
  const tasks=fresh&&JSON.parse(brief.tasks),mail=fresh&&JSON.parse(brief.mail)
  const h=Object.fromEntries(health.results.map(r=>[r.kind,r.at_ms]))
  const week=weekSummary(Object.fromEntries(health.results.filter(r=>r.kind.startsWith('week:')).map(r=>[r.kind.slice(5),r.at_ms])),n)
- const reports=(await c.read(rows.results)).map(x=>{
-   const at=strictDeadline(x.deadline)
-   const changed=/\b(?:cancelled|canceled|rescheduled|postponed|extended)\b/i.test(x.title+' '+x.summary)
+ const items=await c.read(rows.results),dates=assessDates(items)
+ const reports=items.map((x,i)=>{
    return {id:x.seq,title:x.title,kind:x.kind,received:x.ts,intern:internshipSignal(x),
-     linkedin:/(^|\.)linkedin\.com$/.test(x.domain),date:x.deadline||'',due:Number.isFinite(at)&&!changed?at:null}
+     linkedin:/(^|\.)linkedin\.com$/.test(x.domain),date:x.deadline||'',due:dates[i].due}
  })
  const tracker=tracked.results.map(r=>{
    const id=Number(/^Report-([1-9]\d{0,7})$/i.exec(r.alias)?.[1])||null
@@ -98,7 +97,7 @@ async function snapshot(c,expires){
    const id=linked(r.note)
    return {id,handle:r.id,label:id?'Review report #'+id:r.note,due:r.due,state:r.state}
  })
- const [todos,device]=await Promise.all([todoList(c),deviceStatus(c)])
+ const [todos,device]=await Promise.all([todoList(c,reports),deviceStatus(c)])
  return {todos,device,followups:!h.followups_paused,now:n,expires,reports,tracker,reminders,scan:scan?.stamp??null,partial:!!scan?.partial,
    brief:brief?.stamp??null,unread:count(mail?.unread),mailPartial:!!(mail?.more||mail?.checked<mail?.unread||mail?.li?.pending>0),
    tasks:tasks?{open:count(tasks.open),today:count(tasks.today),late:count(tasks.late),week:count(tasks.week)}:null,
