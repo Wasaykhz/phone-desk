@@ -1,3 +1,4 @@
+import {reviewQuery,reviewReply} from './reports/guidance.mjs'
 import {deadlineQuery,deadlineView} from './reports/deadlines.mjs'
 import {reportTask} from './reports/app.mjs'
 import {chatIntent,resolveChat} from './reports/conversation.mjs'
@@ -215,6 +216,7 @@ function localRoute(i){
   if(!['ask','quick'].includes(i.data.name))return ''
   const q=i.data.options?.find(o=>o.name==='question')?.value
   if(typeof q!=='string'||q.length>250||/[\r\n\0]/.test(q))return ''
+  if(reviewQuery(q))return 'review'
   if(deadlineQuery(q))return 'deadlines'
   if(/^task(?: (?:done|reopen))? #?[0-9]+$/i.test(q.trim()))return 'task-help'
   if(opportunityView(q.trim().toLowerCase()))return 'opportunities'
@@ -648,6 +650,8 @@ async function command(i,env,session,origin) {
             return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
           }
           const c=coachContext(env,n,session)
+          const review=reviewQuery(q)
+          if(review)return await reviewReply(c,review)
           const dates=deadlineQuery(q)
           if(dates)return await deadlineView(c,dates)
           if(!route&&/^task(?: |$)/.test(q)){

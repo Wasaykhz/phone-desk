@@ -23,7 +23,7 @@ export function assessDates(items){
    if(!newer&&(x.deadline||changed))latest.set(x.thread,x.seq)
    const time=strictDeadline(x.deadline)
    const reason=newer?'Newer update #'+newer:changed?'Change mentioned':!Number.isFinite(time)?'Check date, time and zone':''
-   return {due:reason?null:time,reason}
+   return {due:reason?null:time,reason,needsCheck:!!(reason&&(newer||changed||x.deadline))}
  })
 }
 export async function checkNewerDate(ctx,x){
