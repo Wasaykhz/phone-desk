@@ -1407,12 +1407,16 @@ function mountDashboard(html,fetch){
  const text=node=>node.textContent+node.children.map(text).join('')
  const document={createElement:element,createElementNS:(_,tag)=>element(tag),getElementById:get,querySelector:get,querySelectorAll:()=>[],
    addEventListener:(name,fn)=>{events[name]=fn}}
- const window={scrollTo(){},addEventListener:document.addEventListener}
+ const history=[],media={}
+ document.documentElement=element('html')
+ const window={scrollTo(){},addEventListener:document.addEventListener,
+   history:{pushState:state=>history.push(state),replaceState:state=>{history[0]=state}},
+   matchMedia:query=>media[query]={matches:false,addEventListener(name,listener){this[name]=listener}}}
  get('sheet').showModal=()=>{get('sheet').open=true}
  get('sheet').close=()=>{get('sheet').open=false}
  runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1],
    {document,window,fetch,crypto,confirm:()=>true,AbortSignal,setTimeout:()=>1,clearTimeout(){}})
- return {get,events,text,document}
+ return {get,events,text,document,history,media}
 }
 
 test('Phase 13 · sample session renders original and new views, filters and clears private content on sign-out',async t=>{
@@ -1440,15 +1444,16 @@ test('Phase 13 · sample session renders original and new views, filters and cle
  assert.ok(!get('app').hidden)
  const buttons=get('nav').children
  assert.equal(buttons.length,11)
- for(const i of [5,6,7,8,9,10]){buttons[i].onclick();assert.ok(text(get('content')).length)}
- buttons[1].onclick();assert.match(text(get('content')),/Dates to verify/)
- buttons[2].onclick();assert.match(text(get('content')),/3 of 3 reports/)
+ const open=name=>buttons.find(b=>text(b)===name).onclick()
+ for(const name of ['Academics','LinkedIn','Alerts','Settings','More','Chat']){open(name);assert.ok(text(get('content')).length)}
+ open('Planner');assert.match(text(get('content')),/Dates to verify/)
+ open('Inbox');assert.match(text(get('content')),/3 of 3 reports/)
  const search=get('content').children[0].children[0]
  search.value='software';search.oninput();assert.match(text(get('content')),/1 of 3 reports/)
- buttons[3].onclick();assert.match(text(get('content')),/Application tracker.*AI internship/)
- buttons[4].onclick();assert.match(text(get('content')),/Seven-day check.*Briefing history.*No record.*Unconfirmed.*Accepted · fallback/)
+ open('Career');assert.match(text(get('content')),/Application tracker.*AI internship/)
+ open('Health');assert.match(text(get('content')),/Seven-day check.*Briefing history.*No record.*Unconfirmed.*Accepted · fallback/)
  assert.match(text(get('warning')),/no confirmation/)
- buttons[0].onclick()
+ open('Home')
  await get('exit').onclick()
  assert.equal(text(get('content')),'');assert.equal(get('app').hidden,true)
  assert.equal((await webCall(a,'/data',session)).status,401)
@@ -1708,7 +1713,7 @@ async function frontend(t){
    if(responses[op])return responses[op](body)
    return body?appRequest(a,a.s,body):webCall(a,path,a.s)
  }
- const {get,events,text,document}=mountDashboard(html,fetch)
+ const {get,events,text,document,history,media}=mountDashboard(html,fetch)
  const all=node=>[node,...node.children.flatMap(all)]
  const find=predicate=>{
    const item=all(get('content')).find(predicate)
@@ -1718,6 +1723,11 @@ async function frontend(t){
  const button=label=>find(x=>x.tag==='button'&&x.textContent===label)
  const click=label=>button(label).onclick()
  const go=label=>get('nav').children.find(x=>text(x)===label).onclick()
+ const expand=()=>{
+   const row=find(x=>x.tag==='details')
+   row.open=true;row.ontoggle?.()
+   return row
+ }
  const box=()=>find(x=>x.tag==='textarea')
  const type=value=>{const input=box();input.value=value;input.oninput()}
  const visible=()=>text(get('content'))
@@ -1726,7 +1736,7 @@ async function frontend(t){
    assert.ok(predicate())
  }
  await waitFor(()=>get('gate').hidden)
- return {a,get,events,document,text,calls,responses,find,button,click,go,box,type,visible,waitFor}
+ return {a,get,events,document,history,media,expand,text,calls,responses,find,button,click,go,box,type,visible,waitFor}
 }
 
 test('Frontend · pending chat allows a task and a confirmed pause clears the last turn',async t=>{
@@ -1777,19 +1787,19 @@ test('Frontend · an unconfirmed reset preserves drafts and a failed chat cannot
 })
 
 test('Frontend · shortcuts and report context preserve separate drafts and literal code',async t=>{
- const {go,click,type,box,responses,visible,find}=await frontend(t)
+ const {go,click,type,box,responses,visible,find,expand}=await frontend(t)
  const code='2 ** 3 and `value`'
  responses.chat=()=>Response.json({text:code})
  go('Chat');type('General draft')
  await click('Plan')
  assert.equal(box().value,'General draft')
- go('Inbox');click('Ask about this')
+ go('Inbox');expand();click('Ask about this')
  assert.equal(box().value,'')
  type('Report draft')
  const unpin=find(x=>x.tag==='button'&&x.textContent.startsWith('Report #'))
  unpin.onclick()
  assert.equal(box().value,'General draft')
- go('Inbox');click('Ask about this')
+ go('Inbox');expand();click('Ask about this')
  assert.equal(box().value,'Report draft')
  click(unpin.textContent)
  type(code);await click('Send ↑')
@@ -1809,11 +1819,12 @@ test('Frontend · a failed send restores its draft without overwriting newer inp
 })
 
 test('Frontend · stale success and failure dialogs cannot interrupt another view',async t=>{
- const {go,click,responses,get}=await frontend(t)
+ const {go,click,responses,get,expand}=await frontend(t)
  for(const status of [200,503]){
    const pending=Promise.withResolvers()
    responses.report=()=>pending.promise
    go('Inbox')
+   expand()
    const action=click('Summary')
    go('Planner');go('Inbox')
    pending.resolve(Response.json({text:'Old result'},{status}))
@@ -1871,4 +1882,115 @@ test('Frontend · sign-out cancels a queued reset and ignores a previous session
  assert.equal(calls.includes('memory'),false)
  assert.equal(get('app').hidden,false)
  assert.equal(box().value,'New draft')
+})
+
+test('Frontend · navigation marks one visible destination and history excludes private context',async t=>{
+ const {get,events,go,history,media,text,expand,click,type}=await frontend(t)
+ const current=()=>get('nav').children.filter(b=>b['aria-current']==='page').map(text)
+ const mobile=media['(max-width:820px)']
+ go('Inbox');expand();click('Ask about this');type('Private draft')
+ assert.equal(JSON.stringify(history),JSON.stringify(['Home','Inbox','Chat'].map(desk=>({desk,session:0}))))
+ events.popstate({state:history[1]})
+ assert.deepEqual(current(),['Inbox'])
+ assert.equal(history.length,3)
+ go('Settings')
+ assert.deepEqual(current(),['Settings'])
+ mobile.matches=true;mobile.change()
+ assert.deepEqual(current(),['More'])
+ events.popstate({state:history[2]})
+ assert.deepEqual(current(),['Chat'])
+ events.popstate({state:{desk:'Settings',session:-1}})
+ assert.deepEqual(current(),['Home'])
+})
+
+test('Frontend · system appearance follows device changes until overridden',async t=>{
+ const {go,media,button,click,document}=await frontend(t)
+ const device=media['(prefers-color-scheme: dark)']
+ const theme=()=>document.documentElement['data-theme']
+ go('Settings')
+ assert.equal(button('System')['aria-pressed'],'true')
+ device.matches=true;device.change()
+ assert.equal(theme(),'Dark')
+ click('Light');device.change()
+ assert.equal(theme(),'Light')
+ assert.equal(button('Light')['aria-pressed'],'true')
+ assert.equal(button('System')['aria-pressed'],'false')
+ click('System')
+ assert.equal(theme(),'Dark')
+})
+
+test('Frontend · inbox mounts actions once on expansion and keeps filters only during the session',async t=>{
+ const {get,go,expand,find,visible,responses}=await frontend(t)
+ const search=()=>find(x=>x.type==='search')
+ const category=()=>find(x=>x['aria-label']==='Report category')
+ go('Inbox')
+ assert.doesNotMatch(visible(),/Ask about this/)
+ const row=expand()
+ row.open=false;row.ontoggle?.();expand()
+ assert.equal(visible().split('Ask about this').length,2)
+ search().value='sample';search().oninput()
+ category().selectedIndex=2;category().onchange()
+ go('Home');go('Inbox');await get('refresh').onclick()
+ assert.equal(search().value,'sample')
+ assert.equal(category().selectedIndex,2)
+ responses['/logout']=()=>new Response(null,{status:204})
+ await get('exit').onclick();await get('refresh').onclick();go('Inbox')
+ assert.equal(search().value,'')
+ assert.equal(category().selectedIndex,0)
+})
+
+test('Frontend · retry keeps the composer and newer draft, and displays code as text',async t=>{
+ const {go,box,type,responses,click,button,find,calls}=await frontend(t)
+ go('Chat')
+ const composer=box()
+ responses.chat=()=>new Response(null,{status:503})
+ type('Explain this')
+ await click('Send ↑')
+ type('Another draft')
+ const pending=Promise.withResolvers()
+ let retried
+ responses.chat=body=>{retried=body;return pending.promise}
+ const retry=click('Retry')
+ assert.equal(retried.value,'Explain this')
+ assert.equal(retried.mode,'ask')
+ assert.equal(button('Plan').disabled,true)
+ await click('Send ↑')
+ assert.equal(calls.filter(x=>x==='chat').length,2)
+ const literal='<b>literal</b>\n  return 2 ** 3'
+ pending.resolve(Response.json({text:'Example\n```js\n'+literal+'\n```'}))
+ await retry
+ assert.equal(find(x=>x.tag==='pre').textContent,literal+'\n')
+ assert.equal(composer,box())
+ assert.equal(box().value,'Another draft')
+ assert.equal(button('Plan').disabled,false)
+})
+
+test('Frontend · invalid and unconfirmed reminders preserve the form for correction',async t=>{
+ const {click,get,calls,responses}=await frontend(t)
+ click('Set reminder')
+ const fields=get('body').children[0].children
+ const note=fields.find(f=>f['aria-label']==='Reminder note')
+ const date=fields.find(f=>f.type==='datetime-local')
+ const save=fields.find(f=>f.textContent==='Save reminder').onclick
+ const future=date.value
+ save()
+ assert.equal(note['aria-invalid'],'true')
+ note.value='Review notes'
+ date.value='';save()
+ assert.equal(date['aria-invalid'],'true')
+ assert.equal(calls.includes('remind'),false)
+ date.value=future
+ responses.remind=()=>Response.json({text:'Reminder limit reached.'})
+ await save()
+ assert.match(get('sheetStatus').textContent,/limit reached/)
+ assert.equal(get('body').children[0].children,fields)
+ assert.equal(note.value,'Review notes')
+ responses.remind=()=>new Response(null,{status:503})
+ await save()
+ assert.match(get('sheetStatus').textContent,/unconfirmed/)
+ assert.equal(get('sheet').open,true)
+ delete responses.remind
+ await save()
+ assert.equal(get('sheet').open,false)
+ assert.match(get('notice').textContent,/Reminder saved for/)
 })

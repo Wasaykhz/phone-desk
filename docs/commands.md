@@ -23,7 +23,11 @@ Use the private server channel configured for the bot. Choose a slash command an
 | Health | Inspect check history, task progress, application counts, AI attempts and uptime |
 | Settings | Pair or remove a passkey, set a theme, choose preferences and control conversation memory |
 
-On mobile, the other screens are under **More**. Use Refresh to check for new data. Switching away hides the app and dismisses open details. Returning requests a fresh snapshot. Unsubmitted form inputs may reset.
+On mobile, use **Home**, **Planner**, **Chat**, **Inbox** and **More**. Browser Back and Forward move between views. Choose **Settings → Appearance → System** to follow the device theme.
+
+Use **Refresh** to check for new data. Switching away hides the app and dismisses open details. Returning requests a fresh snapshot. Inbox filters and separate chat drafts for each report stay in memory for this page session. Other unsaved inputs may reset.
+
+In Chat, press Enter to send or Shift+Enter for a new line. Report questions must fit on one line. Use **Latest reply** to catch up after scrolling back. **Retry** resends a failed message in its original context and preserves a different draft. If a reminder save is unconfirmed, check Planner before trying again.
 
 Only explicit dates with a time and PKT or UTC zone enter the timed email list. Verify deadlines against Gmail or your course portal. Only retained reports appear. Attachments, older mail, filtered messages and items available solely in external portals can be missing.
 
