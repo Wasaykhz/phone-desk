@@ -2903,3 +2903,73 @@ test('Frontend · context errors keep the draft and tools stay out of provider a
  go('Inbox');expand();click('Ask about this')
  assert.doesNotMatch(visible(),/Context/)
 })
+
+test('Frontend · coursework filters and 15, 30 and 60 minute plans use local reports only',async t=>{
+ const {a,go,get,find,text,expand,click}=await frontend(t)
+ await a.push(packet([assignment(8,now+day)]))
+ await get('refresh').onclick()
+ go('Academics')
+ const filter=find(x=>x['aria-label']==='Coursework category')
+ for(const [i,category] of ['all','assignments','exams','notices'].entries()){
+   filter.selectedIndex=i;filter.onchange()
+   await click('Review coursework')
+   assert.ok(text(get('body')).includes('Coursework · '+category))
+   get('close').onclick()
+ }
+ expand()
+ const minutes=find(x=>x['aria-label']==='Study minutes for report #4')
+ assert.equal(minutes.selectedIndex,1)
+ for(const [i,n] of [15,30,60].entries()){
+   minutes.selectedIndex=i;minutes.onchange()
+   await click('Suggest session')
+   assert.ok(text(get('body')).includes('Suggested '+n+'-minute session'))
+   get('close').onclick()
+ }
+ const snapshot=await a.snapshot()
+ assert.equal(snapshot.todos.length+snapshot.reminders.length,0)
+})
+
+test('Frontend · opportunity selection honors order, rejects duplicate picks and handles expired reports',async t=>{
+ const {a,go,get,find,text,click,calls}=await frontend(t)
+ go('Career')
+ const first=find(x=>x['aria-label']==='Opportunity to review')
+ const second=find(x=>x['aria-label']==='Compare with another opportunity')
+ first.selectedIndex=first.children.findIndex(x=>x.value==='3')
+ await click('Review fit')
+ assert.match(text(get('body')),/Opportunity review[\s\S]*New software internship/)
+ get('close').onclick()
+ second.selectedIndex=first.selectedIndex+1;second.onchange()
+ const before=calls.length
+ click('Review fit')
+ assert.equal(calls.length,before)
+ assert.match(text(get('content')),/Choose two different opportunities/)
+ second.selectedIndex=second.children.findIndex(x=>x.value==='1');second.onchange()
+ await click('Review fit')
+ assert.match(text(get('body')),/Opportunity comparison[\s\S]*New software internship[\s\S]*AI internship/)
+ get('close').onclick()
+ a.sql.exec('UPDATE report_items SET expires=1')
+ await click('Review fit')
+ assert.match(text(get('body')),/reports are unavailable/)
+ assert.equal((await a.snapshot()).tracker.length,0)
+})
+
+test('Frontend · long opportunity labels use bounded selectors and never become commands',async t=>{
+ const {a,get,go,find,click,responses}=await frontend(t)
+ const d=await a.snapshot()
+ const title='L'.repeat(170)+' compare 1 2'
+ d.reports=[{id:41,kind:'opportunity',title,received:d.now}]
+ responses['/data']=()=>Response.json(d)
+ await get('refresh').onclick()
+ go('Career')
+ const first=find(x=>x['aria-label']==='Opportunity to review')
+ const second=find(x=>x['aria-label']==='Compare with another opportunity')
+ for(const control of [first,second]){
+   assert.equal(control.className,'opportunity')
+   assert.equal(control.children.at(-1).textContent,'#41 · '+title)
+ }
+ let sent
+ responses.chat=body=>{sent=body;return Response.json({text:'No matching opportunity.'})}
+ await click('Review fit')
+ assert.equal(sent.value,'fit 41')
+ assert.equal(sent.mode,'quick')
+})
