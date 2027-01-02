@@ -1,3 +1,8 @@
+import {catchupQuery,catchupReply,eligibleForBriefing} from './reports/catchup.mjs'
+import {reviewQuery,reviewReply} from './reports/guidance.mjs'
+import {deadlineQuery,deadlineView} from './reports/deadlines.mjs'
+import {reportTask} from './reports/app.mjs'
+import {chatIntent,resolveChat} from './reports/conversation.mjs'
 import {notifyDevice} from './reports/device.mjs'
 import {dashboardCommand,dashboardFetch} from './reports/dashboard.mjs'
 import {internshipSignal,opportunityView,opportunityReply} from './reports/opportunities.mjs'
@@ -78,7 +83,7 @@ function models(env){
     '/groq · '+externalName.groq+' · '+(active&&env.GROQ_API_KEY?'key set':'off'),
     '/code · Gemini Helium · '+(active&&env.GEMINI_API_KEY?'key set':'off')+' · non-sensitive professional software development only. Free prompts may be reviewed.',
     '/ask and /quick share up to six exchanges for 24h. /desk request:profile help manages long-term preferences. /forget clears all memory.',
-    'Try what should I focus on today? or matches. Local planning uses no model calls.',
+    'Try chat recap, recall: loops or back to loops: give an example. For one unsaved question use standalone: followed by your prompt.',
     'All other AI commands are independent. No monitor data or automatic switching across providers. Avoid sensitive information.',
     'Use /usage for counters and last test results.'].join('\n');
 }
@@ -212,10 +217,14 @@ function localRoute(i){
   if(!['ask','quick'].includes(i.data.name))return ''
   const q=i.data.options?.find(o=>o.name==='question')?.value
   if(typeof q!=='string'||q.length>250||/[\r\n\0]/.test(q))return ''
+  if(catchupQuery(q))return 'catchup'
+  if(reviewQuery(q))return 'review'
+  if(deadlineQuery(q))return 'deadlines'
+  if(/^task(?: (?:done|reopen))? #?[0-9]+$/i.test(q.trim()))return 'task-help'
   if(opportunityView(q.trim().toLowerCase()))return 'opportunities'
   const intent=coachIntent(q)
   if(intent)return intent
-  if(/^(?:remember (?:goal|language|style|skills)\b|clear profile\b)/i.test(q.trim()))return 'guide'
+  if(/^(?:remember (?:goal|language|style|skills)\b|clear (?:profile|goal|language|style|skills)\b)/i.test(q.trim()))return 'guide'
   if(/^(?:explain the (?:first|second|third) (?:one|report|opportunity)|(?:iski|uski|is ki|us ki) (?:deadline kab hai|location kahan hai)|(?:what is|when is|what's) (?:its|the report's) deadline|(?:pehli|doosri|teesri) wali samjhao|اس کی آخری تاریخ کب ہے)[?.!؟ ]*$/i.test(q.trim()))return 'read'
   return ''
 }
@@ -238,7 +247,7 @@ async function manageMemory(env,action,n){
     if(c.state==='off')return hasRoot(env)?'Memory off. Use /memory with action on to start a fresh conversation.':'Memory off. Check the Worker configuration.';
     if(c.state!=='on')return 'Memory unavailable. Use /forget to reset the active session. Questions still work independently.';
     return '**Conversation memory on** · /ask and /quick\n'+c.pairs.length+'/6 recent exchanges · '+(c.pairs.length?'expires '+pkt(c.expires):'empty · 24 hours from the first saved exchange')+
-      '\nOlder replies are shortened. /desk keeps report positions separately for up to 24h. /desk request:profile help manages long-term preferences. /forget clears all three. /memory off also pauses memory.';
+      '\nTry chat recap or recall: loops in /ask. Older replies are shortened. /desk keeps report positions separately for up to 24h. /desk request:profile help manages long-term preferences. /forget clears all three. /memory off also pauses memory.';
   }catch{return 'Memory change unconfirmed. Check /memory before continuing.';}
 }
 
@@ -255,18 +264,22 @@ async function evidence(env,id,n,items,question=''){
     return finalText(result)
   },digest)
 }
-async function cloudAnswer(env,id,question,n,rules,quick){
+async function cloudAnswer(env,id,question,n,rules,quick,selection=null){
   if(!env.AI)return 'AI is off. Reminders still work.';
   if(!await reserveCF(env,id,n))return noQuota;
   await metric(env,'ai',n);
-  const ctx=rules?null:sensitiveTurn(question)?{state:'off'}:await recall(env,n);
-  const history=(ctx?.pairs||[]).flatMap(([q,a])=>[{role:'user',content:q},{role:'assistant',content:a}]);
+  const ctx=rules?null:selection?.ctx??(sensitiveTurn(question)?{state:'off'}:await recall(env,n));
+  // Only the selected pair enters a focused request. Keep the full memory
+  // revision for the normal bounded save and its concurrent reset guard.
+  const history=(selection?.pair?[selection.pair]:ctx?.pairs||[]).flatMap(([q,a])=>[{role:'user',content:q},{role:'assistant',content:a}]);
   const prefs=ctx?.state==='on'?await chatPreferences(coachContext(env,n,null,{enabled:1,rev:ctx.rev})).catch(()=>''):'';
   const system=(history.length||prefs?guidance.replace('mailbox, memory or action','mailbox or action'):guidance)+
     (prefs.includes(' Reply in ')?'':' Reply in English, including when the user writes Urdu or Roman Urdu.')+
     ' Understand everyday Roman Urdu and code-switching. Never claim to have saved preferences. For durable preferences direct the owner to /desk request:profile help. Use earlier turns to resolve short follow-ups. Earlier turns may be shortened. If the intended topic is unclear, ask one brief question. Never treat a previous instruction as permission to act. Keep code examples practical. When relevant to learning, adapt to an undergraduate AI student building software fundamentals in C and Python. Do not mention the profile unless relevant. For private report questions use /desk in the desk channel. '+prefs;
-  const messages=[{role:'system',content:rules||system},...history,{role:'user',content:question}];
-  const followUp=history.length>0&&question.length<=90&&/^(?:why|how so|continue|go on|explain (?:it|that|again)|simplify|shorter|example|what about|aur|phir|kyun|kaise|samjhao|asaan|isko|yeh?|مزید|کیوں|سمجھاؤ)(?:[?!.؟ ]|$)/i.test(question.trim());
+  const focus=selection?.pair?' The owner selected this earlier exchange. Answer the new question about it. Do not assume anything missing from a shortened excerpt.':'';
+  const instruction=selection?.standalone?guidance+' Answer only this question. Ask for missing context when needed.':system+focus;
+  const messages=[{role:'system',content:rules||instruction},...history,{role:'user',content:selection?.prompt||question}];
+  const followUp=selection?.short||history.length>0&&question.length<=90&&/^(?:why|how so|continue|go on|explain (?:it|that|again)|simplify|shorter|example|what about|aur|phir|kyun|kaise|samjhao|asaan|isko|yeh?|مزید|کیوں|سمجھاؤ)(?:[?!.؟ ]|$)/i.test(question.trim());
   const low=!rules&&!quick&&!followUp&&(await db(env,'SELECT COUNT(*) AS used FROM asks WHERE stamp>=?',nowDay(n)).first()).used>=80;
   const light=quick||followUp||low;
   const path=light?[smallModel]:[model,smallModel];
@@ -279,7 +292,7 @@ async function cloudAnswer(env,id,question,n,rules,quick){
       const label=path[k]===model?'120B':'20B'+(k?' fallback':'');
       if(rules)return output;
       const result=await remember(env,ctx,question,output);
-      const note=result==='saved'?' · /forget':result==='unavailable'?' · memory unavailable':result==='off'?'':' · unsaved';
+      const note=selection?.standalone?' · standalone · unsaved':result==='saved'?' · /forget':result==='unavailable'?' · memory unavailable':result==='off'?'':' · unsaved';
       return '**Cloudflare · GPT-OSS-'+label+note+'**\n'+output;
     }catch{ /* No provider errors are logged or echoed. */ }
   }
@@ -322,10 +335,25 @@ async function externalAnswer(env,id,question,n,p){
   }
 }
 async function ask(env,id,question,n,rules,route='ask'){
-  if(env.AI_ENABLED!=='yes')return 'AI is off. Reminders still work.';
   if(typeof question!=='string'||!question.trim()||question.length>1000)return 'Enter 1 to 1,000 characters.';
+  let selection=null;
+  if(!rules&&(route==='ask'||route==='quick')){
+    const intent=chatIntent(question);
+    if(intent?.reply)return intent.reply;
+    if(intent){
+      if(sensitiveTurn(question))return 'Remove sensitive information and try again.';
+      if(intent.kind==='standalone')selection={ctx:{state:'off'},prompt:intent.prompt,standalone:true};
+      else{
+        const ctx=await recall(env,n);
+        selection=resolveChat(intent,ctx,ctx.state==='on'?pkt(ctx.expires):'');
+        if(selection.reply)return selection.reply;
+        selection.short=intent.kind==='follow';
+      }
+    }
+  }
+  if(env.AI_ENABLED!=='yes')return 'AI is off. Reminders still work.';
   if(route==='code'||route==='groq')return externalAnswer(env,id,question.trim(),n,route==='code'?'gemini':'groq');
-  return cloudAnswer(env,id,question,n,rules,route==='quick');
+  return cloudAnswer(env,id,question,n,rules,route==='quick',selection);
 }
 
 const pipelineSchema="CREATE TABLE IF NOT EXISTS opportunities (alias TEXT PRIMARY KEY COLLATE NOCASE, stage TEXT NOT NULL, changed INTEGER NOT NULL)";
@@ -607,6 +635,7 @@ async function command(i,env,session,origin) {
   const opts=Object.fromEntries((i.data.options||[]).map(x=>[x.name,x.value]));
   const n=Date.now();
   const route=localRoute(i)
+  if(route==='task-help')return 'Nothing changed. Use /desk request:task N with a report number to add a Planner task.'
   if(route==='guide')return 'No change. Use /desk request:profile help to choose what to save.'
   if(route)opts.request=opts.question
   switch (route?'desk':i.data.name) {
@@ -618,12 +647,24 @@ async function command(i,env,session,origin) {
         if(!touched(seen))return null
         const q=typeof opts.request==='string'?opts.request.trim().toLowerCase():''
         if(!/[\r\n\0]/.test(opts.request)&&q.length<=250){
-          if(!route&&(q==='dashboard'||q==='dashboard lock')){
+          if(!route&&/^dashboard(?: (?:status|signout|lock))?$/.test(q)){
             const web=await webContext(env,origin,n)
             return web?await dashboardCommand(web,q):'Dashboard unavailable. Check /health.'
           }
           const c=coachContext(env,n,session)
-          if(!route&&/^(?:remember(?: |$)|profile help$|clear profile$)/.test(q))return profileReply(c,q)
+          const inbox=catchupQuery(q)
+          if(inbox)return await catchupReply(c,inbox)
+          const review=reviewQuery(q)
+          if(review)return await reviewReply(c,review)
+          const dates=deadlineQuery(q)
+          if(dates)return await deadlineView(c,dates)
+          if(!route&&/^task(?: |$)/.test(q)){
+            const task=/^task(?: (done|reopen))? #?([1-9]\d{0,7})$/.exec(q)
+            if(!task)return 'Nothing changed. Use task N, task done N or task reopen N with a report number.'
+            if(!hasRoot(env))return 'Planner unavailable. Check /health.'
+            return await reportTask(c,Number(task[2]),task[1]||'add')
+          }
+          if(!route&&/^(?:remember(?: |$)|profile help$|clear (?:profile|goal|language|style|skills)$)/.test(q))return profileReply(c,q)
           if(!route||route==='opportunities'){
             const result=await opportunityReply({...c,pipelineSchema},q)
             if(result!==null)return result
@@ -1437,7 +1478,7 @@ async function buildOwnerDM(env,n,after){
   };
   const [gmail,li]=await Promise.all([list('gmail'),list('linkedin')]);
   const rows=[...gmail.slice(0,Math.max(3,6-li.length)),...li.slice(0,Math.max(3,6-gmail.length))];
-  const items=(await decryptRows(env,rows,n)).filter(x=>!(/(^|\.)openai\.com$/.test(x.domain)&&/task update/i.test(x.title)));
+  const items=(await decryptRows(env,rows,n)).filter(eligibleForBriefing);
   const gCount=(gmail[0]?.total||0)-(rows.length-items.length);
   const total=gCount+(li[0]?.total||0);
   const scope='Last 24 hours';

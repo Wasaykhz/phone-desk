@@ -91,9 +91,9 @@ textarea{font:inherit;resize:vertical;width:100%;border-radius:12px;border:1px s
 .actions b{text-transform:capitalize;font-size:13px}.actions select{max-width:100%;flex:1;min-width:120px}
 .stack input,select{max-width:100%}.task{display:flex;align-items:center;gap:10px;margin:0;cursor:pointer;font-weight:500}
 .task input{accent-color:var(--teal);width:18px;height:18px;flex:none}
-dialog{padding:22px;width:min(540px,94vw);max-height:85svh;border-radius:20px;border:1px solid var(--edge);box-shadow:0 16px 80px #071f2544}
+dialog{overflow-wrap:anywhere;padding:22px;width:min(540px,94vw);max-height:85svh;border-radius:20px;border:1px solid var(--edge);box-shadow:0 16px 80px #071f2544}
 dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
-#body{margin-top:15px}.answer,.bubble{white-space:pre-wrap;overflow-wrap:anywhere}
+#body{margin-top:15px}#body .stack{grid-template-columns:minmax(0,1fr)}.answer,.bubble{white-space:pre-wrap;overflow-wrap:anywhere}
 .chat{max-width:850px;margin:auto;display:flex;flex-direction:column;gap:12px;height:max(450px,calc(100dvh - 205px))}
 .chatContext,.composer,.topics{display:flex;align-items:center;gap:8px}
 .chatContext{justify-content:space-between}.chatContext select{min-width:0;flex:1;max-width:260px;font-size:14px}
@@ -160,7 +160,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
  .composer{scroll-margin-bottom:10px}
 }
 </style></head><body>
-<div id="gate"><div class="sign">
+<div id="gate" role="main"><div class="sign">
 <section class="art"><div class="brand">Phone Desk</div>
 <svg aria-hidden="true" viewBox="0 0 310 275" fill="none">
 <g stroke="#68c1ae" opacity=".4"><circle cx="155" cy="137" r="130" stroke-dasharray="3 7"/><circle cx="155" cy="137" r="108"/><path d="M0 137h310M155 0v275"/></g>
@@ -175,7 +175,7 @@ dialog::backdrop{background:#021c2480;backdrop-filter:blur(3px)}
 <label for="pass">One-time code</label><input type="password" required id="pass" minlength="32" maxlength="32" autocomplete="one-time-code" spellcheck="false" placeholder="Paste your code from Discord">
 <button type="submit" class="btn primary">Open Phone Desk →</button><small>Use the code within 3 minutes. Your session lasts 30 minutes.</small><p id="message" role="status"></p></form>
 </div></div>
-<div id="reconnect" class="panel" hidden><p role="status">Could not verify your session. Reconnect to continue.</p><button class="btn" id="retry">Retry</button><button class="btn" id="leave">Sign out</button></div>
+<div id="reconnect" role="main" class="panel" hidden><h1>Reconnect</h1><p role="status">Could not verify your session. Reconnect to continue.</p><button class="btn" id="retry">Retry</button><button class="btn" id="leave">Sign out</button></div>
 <div id="app" hidden><aside><div class="brand">Phone Desk</div><nav aria-label="Dashboard" class="menu"></nav>
 <div class="sidefoot"><b>Private session</b>Owner access<br>Pakistan time · UTC+5</div></aside>
 <main><header class="split"><div class="meta"><span id="date"></span><span id="remaining" role="timer" aria-label="Session time remaining"></span></div><div class="inline"><button hidden class="btn" id="install">Install</button><button class="btn" id="refresh">Refresh</button><button class="btn" id="exit">Sign out</button></div></header>
@@ -435,7 +435,7 @@ function dashboardClient(){
    const p=panel('My tasks','Private Phone Desk list · separate from Google Tasks')
    const field=input('New task','Add a task…')
    const add=()=>{if(field.value.trim())action('Task','todo',field.value.trim(),{},true)}
-   field.onkeydown=e=>{if(e.key==='Enter')add()}
+   field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)add()}
    p.append(toolbar(field,primary('Add',add)))
    for(const t of data.todos)taskRow(p,t)
    return p
@@ -694,33 +694,64 @@ function dashboardClient(){
    const token=sessionId
    try{
      const opts=create?await perform('passkey','enroll'):await request('options',{})
+     if(token!==sessionId)return
      opts.challenge=from64(opts.challenge)
      if(create)opts.user.id=from64(opts.user.id)
      const cred=await navigator.credentials[create?'create':'get']({publicKey:opts})
      if(!cred||!cred.toJSON||token!==sessionId)throw Error()
      if(create){
        const r=await perform('passkey','register',{payload:cred.toJSON()})
-       if(token===sessionId){await load();status(r.text)}
-     }else{await request('unlock',cred.toJSON());await load()}
+       if(token===sessionId)await load()
+       if(token===sessionId)status(r.text)
+     }else{
+       await request('unlock',cred.toJSON())
+       if(token===sessionId)await load()
+     }
    }catch{
+     if(token!==sessionId)return
      const msg=create?'Could not register. Sign in with a fresh Discord code, then retry in your regular browser.':'No passkey verified. Try again or use your Discord code.'
      if(create)status(msg);else $('message').textContent=msg
    }
  }
- $('unlock').onclick=()=>authenticate()
+ // The two sign-in methods and logout share one browser session.
+ function gateBusy(busy){
+   $('unlock').disabled=$('pass').disabled=$('access').querySelector('[type=submit]').disabled=busy
+ }
+ async function signIn(code){
+   if($('unlock').disabled||data)return
+   const token=sessionId
+   gateBusy(true)
+   try{await (code?load(code):authenticate())}
+   finally{if(token===sessionId)gateBusy(false)}
+ }
+ $('unlock').onclick=()=>signIn()
  async function enablePush(){
    if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){status('Browser alerts unavailable. Try Chrome or AgentRing.');return}
    if(data.device.push&&!confirm('Replace the registered browser with this one?'))return
+   const token=sessionId
    try{
-     if(await Notification.requestPermission()!=='granted'){status('Notifications are disabled in browser settings.');return}
-     const r=await perform('push','key'),reg=await navigator.serviceWorker.getRegistration('/dashboard')
+     const permission=await Notification.requestPermission()
+     if(token!==sessionId)return
+     if(permission!=='granted'){status('Notifications are disabled in browser settings.');return}
+     const r=await perform('push','key')
+     if(token!==sessionId)return
+     const reg=await navigator.serviceWorker.getRegistration('/dashboard')
+     if(token!==sessionId)return
      if(!reg?.active)throw Error()
      let sub=await reg.pushManager.getSubscription()
-     if(sub&&String(new Uint8Array(sub.options.applicationServerKey))!==String(from64(r.publicKey))){await sub.unsubscribe();sub=null}
+     if(token!==sessionId)return
+     if(sub&&String(new Uint8Array(sub.options.applicationServerKey))!==String(from64(r.publicKey))){
+       await sub.unsubscribe()
+       if(token!==sessionId)return
+       sub=null
+     }
      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:from64(r.publicKey)})
+     if(token!==sessionId)return
      const saved=await perform('push','subscribe',{payload:sub.toJSON()})
-     await load();status(saved.text)
-   }catch{status('Could not enable alerts. Check permissions or use AgentRing.')}
+     if(token!==sessionId)return
+     await load()
+     if(token===sessionId)status(saved.text)
+   }catch{if(token===sessionId)status('Could not enable alerts. Check permissions or use AgentRing.')}
  }
  if(window.navigator?.serviceWorker)window.navigator.serviceWorker.register('/dashboard/sw.js',{scope:'/dashboard'}).catch(()=>{})
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('install').hidden=false})
@@ -970,7 +1001,8 @@ function dashboardClient(){
      rows.forEach(x=>report(x,list))
      if(!rows.length)empty(list,'No reports match this view. Check Gmail for other messages.')
    }
-   search.oninput=filter.onchange=paint;tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
+   search.oninput=filter.onchange=()=>{++view;paint()}
+   tools.append(search,filter,read('Latest briefing','briefing'));root.append(tools,list);paint()
  }
  function trackerRow(board,r){
    const row=el('div','row'),l=el('div','line')
@@ -1096,6 +1128,7 @@ function dashboardClient(){
    voice?.abort();chat=[];drafts.clear();sending=null;resetting=false;working='';method='ask';selected=null;closeSheet();status('');$('lead').textContent=''
    $('reconnect').hidden=true;$('stale').hidden=true
    $('app').hidden=true;$('content').replaceChildren();$('warning').replaceChildren();$('sync').textContent=''
+   gateBusy(false)
    $('gate').hidden=false;$('pass').value='';$('message').textContent=text
    $('refresh').setAttribute('aria-busy','false')
    $('refresh').disabled=false;$('access').querySelector('button').disabled=false
@@ -1105,6 +1138,7 @@ function dashboardClient(){
    $('retry').disabled=$('refresh').disabled=true;$('access').querySelector('button').disabled=true
    $('refresh').setAttribute('aria-busy','true')
    $('message').textContent=code?'Checking code…':''
+   if(initial)gateBusy(true)
    try{
      if(code){
        const verification=await call('login',code)
@@ -1139,15 +1173,20 @@ function dashboardClient(){
      }
    }
  }
- $('access').onsubmit=e=>{e.preventDefault();const code=$('pass').value.trim();$('pass').value='';load(code)}
+ $('access').onsubmit=e=>{
+   e.preventDefault()
+   const code=$('pass').value.trim()
+   $('pass').value=''
+   if(code)return signIn(code)
+ }
  $('retry').onclick=$('refresh').onclick=()=>load()
  $('leave').onclick=$('exit').onclick=async()=>{
    clear('Signing out…')
-   const current=version,submit=$('access').querySelector('button')
-   submit.disabled=true
+   const current=version
+   gateBusy(true)
    try{const r=await call('logout');if(current!==version)return;if(!r.ok&&r.status!==401)throw Error();$('message').textContent='Signed out.'}
    catch{if(current===version)$('message').textContent='Sign-out unconfirmed. Run dashboard lock in Discord.'}
-   finally{if(current===version)submit.disabled=false}
+   finally{if(current===version)gateBusy(false)}
  }
  window.addEventListener('pagehide',()=>clear())
  window.addEventListener('pageshow',e=>{if(e.persisted)load('',true)})
